@@ -299,6 +299,11 @@
   color: #b9a2ff;
   background: rgba(160, 128, 255, 0.14);
 }
+/* predračun čiji je avans uračunat u konačnu fakturu */
+.fk-st.fakturisan {
+  color: #8cc8ff;
+  background: rgba(120, 180, 255, 0.13);
+}
 
 /* ---------- lista ---------- */
 .fk-tbl {
@@ -381,6 +386,13 @@
 }
 .fk-tr.nacrt .b,
 .fk-tr.nacrt .a {
+  color: var(--muted);
+}
+/* predračuni: broj "PR-01/2026" je širi od broja fakture */
+.fk-tr.fk-prr {
+  grid-template-columns: 112px 100px minmax(0, 1fr) 140px 132px 104px 88px;
+}
+.fk-tr.fk-prr.fakturisan .a {
   color: var(--muted);
 }
 
@@ -512,6 +524,12 @@
   text-align: left;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
+}
+.fk-no .fk-no-p {
+  padding-left: 13px;
+}
+.fk-no .fk-no-p + input {
+  padding-left: 1px !important;
 }
 .fk-no b {
   color: var(--muted);
@@ -670,11 +688,100 @@
   background-clip: text;
   color: transparent;
 }
+.fk-tot small {
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.fk-tot small:empty {
+  display: none;
+}
 .fk-bar-b {
   display: flex;
   gap: 8px;
   align-items: center;
   margin-left: auto;
+}
+
+/* avans na konačnoj fakturi: uplaćeni predračuni klijenta */
+.fk-av {
+  display: grid;
+  gap: 8px;
+}
+.fk-avc {
+  position: relative;
+  display: grid;
+  grid-template-columns: 26px auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px 12px 12px;
+  border-radius: 16px;
+  background: var(--ink);
+  border: 1px solid var(--line);
+  cursor: pointer;
+  transition:
+    border-color 0.15s,
+    background 0.15s;
+}
+.fk-avc:hover {
+  border-color: rgba(225, 128, 44, 0.45);
+}
+.fk-avc input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.fk-avk {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  border: 1.5px solid var(--line);
+  color: transparent;
+  transition:
+    background 0.15s,
+    border-color 0.15s,
+    color 0.15s;
+}
+.fk-avk svg {
+  width: 16px;
+  height: 16px;
+}
+.fk-avc.on {
+  border-color: rgba(225, 128, 44, 0.6);
+  background: rgba(225, 128, 44, 0.07);
+}
+.fk-avc.on .fk-avk {
+  background: var(--orange);
+  border-color: var(--orange);
+  color: var(--ink);
+}
+.fk-avc:focus-within {
+  outline: 2px solid rgba(225, 128, 44, 0.55);
+  outline-offset: 2px;
+}
+.fk-avb {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.fk-avd {
+  color: var(--muted);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.fk-ava {
+  font-family: var(--f-display);
+  font-weight: 800;
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.fk-avc.bad {
+  border-color: rgba(255, 122, 107, 0.45);
+}
+.fk-avc.bad .fk-avb {
+  color: var(--bad);
 }
 .fk-bar-b .pill {
   padding: 12px 16px;
@@ -1426,6 +1533,24 @@
   .fk-tr > :nth-child(7) {
     grid-area: acts;
     margin: -6px -2px -6px 0;
+  }
+  .fk-tr.fk-prr {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .fk-avc {
+    grid-template-columns: 26px minmax(0, 1fr) auto;
+    gap: 4px 12px;
+  }
+  .fk-avd {
+    grid-column: 2;
+    grid-row: 2;
+  }
+  .fk-ava {
+    grid-column: 3;
+    grid-row: 1 / span 2;
+  }
+  .fk-avk {
+    grid-row: 1 / span 2;
   }
   .fk-ov-m {
     grid-template-columns: minmax(0, 1fr);

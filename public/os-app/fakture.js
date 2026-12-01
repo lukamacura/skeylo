@@ -3,10 +3,15 @@
    ne u os.docs: broj + godina su unique, novac je numeric, a izdata faktura je zaključana u bazi
    (triggeri). Fakture se upisuju samo kroz RPC fak_* (os-db.js daje klijenta kao OS.sb).
    Rute:  #fakture             lista
+          #fakture~predracuni  predračuni (avansno plaćanje)
           #fakture~klijenti    klijenti (kupci)
           #fakture~podesavanja podaci izdavaoca, logo, limiti
-          #fak-nova            nova faktura (#fak-nova~k{klijent} za klijenta, #fak-nova~{id} = dupliraj)
+          #fak-nova            nova faktura (#fak-nova~k{klijent} za klijenta, #fak-nova~{id} = dupliraj,
+                               #fak-nova~p{predračun} = konačna faktura sa avansom tog predračuna)
           #fak-{id}            nacrt = forma, izdata = pregled
+          #fak-pr-nova         novi predračun (~k{klijent}, ~{id} = dupliraj); #fak-pr-{id} nacrt/pregled
+   Predračun (os.predracuni, RPC pred_*) nije faktura: ne ulazi u KPO ni u limite. Uplaćen predračun je
+   avans; konačna faktura nosi pun iznos usluge, a avans se odbija samo od iznosa za uplatu.
    Izgled fakture (pregled i PDF) je u fakture-doc.js. Novac je u parama (ceo broj). */
 window.SKFakture = function (X) {
   "use strict";
@@ -128,7 +133,7 @@ window.SKFakture = function (X) {
   }
 
   /* ---------- podaci ---------- */
-  const S = { iz: null, kl: [], fk: [], ready: false };
+  const S = { iz: null, kl: [], fk: [], pr: [], ready: false };
   let loadP = null;
   function norm(r) {
     const st = (r.stavke || [])
@@ -142,7 +147,28 @@ window.SKFakture = function (X) {
         cena: D.toPara(s.cena),
         iznos: D.toPara(s.iznos),
       }));
-    return { ...r, stavke: st, uk: D.toPara(r.ukupno) };
+    // avansi: snimak sa izdate fakture (ili izbor na nacrtu), iznos u parama
+    const avansi = (Array.isArray(r.avansi) ? r.avansi : []).map((a) => ({
+      id: a.id,
+      broj: a.broj || "",
+      datum_uplate: a.datum_uplate || "",
+      iznos: D.toPara(a.iznos),
+    }));
+    return {
+      ...r,
+      stavke: st,
+      uk: D.toPara(r.ukupno),
+      av: D.toPara(r.avans),
+      avansi,
+    };
+  }
+  /* predračun: isti oblik kao faktura + pr (oznaka) i upl (uplaćeni avans u parama) */
+  function normPr(r) {
+    return {
+      ...norm({ ...r, avans: 0, avansi: [] }),
+      pr: true,
+      upl: D.toPara(r.iznos_uplate),
+    };
   }
   const byNewest = (a, b) =>
     b.godina - a.godina ||
@@ -156,12 +182,20 @@ window.SKFakture = function (X) {
     S.fk.sort(byNewest);
     return n;
   }
+  function keepPr(r) {
+    const n = normPr(r);
+    const i = S.pr.findIndex((x) => x.id === n.id);
+    if (i < 0) S.pr.push(n);
+    else S.pr[i] = n;
+    S.pr.sort(byNewest);
+    return n;
+  }
   async function load(force) {
     if (loadP && !force) return loadP;
     const p = (async () => {
       const c = db();
       if (!c) throw new Error("Baza nije spremna.");
-      const [a, b, f] = await Promise.all([
+      const [a, b, f, pr] = await Promise.all([
         c.from("izdavalac").select("*").eq("id", 1).maybeSingle(),
         c.from("klijenti").select("*").order("naziv"),
         c
@@ -169,12 +203,20 @@ window.SKFakture = function (X) {
           .select("*, stavke:stavke_fakture(*)")
           .order("godina", { ascending: false })
           .order("redni_broj", { ascending: false }),
+        c
+          .from("predracuni")
+          .select("*, stavke:stavke_predracuna(*)")
+          .order("godina", { ascending: false })
+          .order("redni_broj", { ascending: false }),
       ]);
       const e = a.error || b.error || f.error;
       if (e) throw e;
+      // predračuni su dodatak: ako njihova tabela ne odgovori, fakture rade kao do sada
+      if (pr.error) console.warn("[fakture] predračuni", pr.error);
       S.iz = a.data || null;
       S.kl = b.data || [];
       S.fk = (f.data || []).map(norm).sort(byNewest);
+      S.pr = pr.error ? S.pr : (pr.data || []).map(normPr).sort(byNewest);
       S.ready = true;
       S.at = Date.now();
       paintDash();
@@ -188,19 +230,48 @@ window.SKFakture = function (X) {
     }
   }
   const klOf = (id) => S.kl.find((k) => k.id === id) || null;
-  /* faktura kako je vidi Skeylo Finance (finance.js): bez stavki i snimaka */
+  /* faktura kako je vidi Skeylo Finance (finance.js): bez stavki i snimaka.
+     Novac po fakturi je ono što nije stiglo avansom (avans Finance vidi kao uplatu po predračunu). */
   const pub = (f) => ({
     id: f.id,
     broj: f.broj,
     kupac: kupacOf(f),
     klijentId: f.klijent_id,
-    iznos: f.uk,
+    iznos: f.uk - (f.av || 0),
     status: f.status,
     placena: f.datum_placanja,
     izdata: f.datum_izdavanja,
     storno: !!f.storno_za_fakturu_id,
   });
+  /* plaćen predračun = uplata avansa (za Skeylo Finance izgleda kao plaćena faktura) */
+  const pubPr = (p) => ({
+    id: p.id,
+    broj: p.broj,
+    kupac: kupacOf(p),
+    klijentId: p.klijent_id,
+    iznos: p.upl,
+    status: p.status === "placen" ? "placena" : "izdata",
+    placena: p.datum_uplate,
+    izdata: p.datum_izdavanja,
+    storno: false,
+  });
   const fkOf = (id) => S.fk.find((f) => f.id === id) || null;
+  const prOf = (id) => S.pr.find((p) => p.id === id) || null;
+  const docOf = (id) => fkOf(id) || prOf(id);
+  const hrefOf = (d) => (d.pr ? "fak-pr-" : "fak-") + d.id;
+  /* faktura čiji je ceo iznos pokriven avansom */
+  const byAvans = (f) => !f.pr && f.av > 0 && f.av >= f.uk;
+  /* uplaćen predračun čiji avans još nije uračunat ni u jednu fakturu */
+  const freeAvans = (p) => p.pr && p.status === "placen" && !p.faktura_id;
+  const nextPrNo = (god, skip) =>
+    S.pr
+      .filter((p) => p.godina === god && p.id !== skip)
+      .reduce((m, p) => Math.max(m, p.redni_broj), 0) + 1;
+  /* poziv na broj za predračun: samo cifre i crtica (prolazi u svakoj banci) */
+  const pozivPr = (rb, god) => (rb ? pad2(rb) + "-" + god : "");
+  const pozivOf = (st, god) =>
+    st.pr ? pozivPr(st.redni_broj, god) : brojOf(st.redni_broj, god);
+  const monthEnd = (s) => iso(new Date(+s.slice(0, 4), +s.slice(5, 7), 0));
   const isStorno = (f) => !!f.storno_za_fakturu_id;
   const kupacOf = (f) =>
     (f.kupac_snapshot && f.kupac_snapshot.naziv) ||
@@ -225,6 +296,22 @@ window.SKFakture = function (X) {
     S.fk
       .filter((f) => f.godina === god && f.id !== skip)
       .reduce((m, f) => Math.max(m, f.redni_broj), 0) + 1;
+  /* poslednji izdat predračun klijenta (za stavke i period sledećeg) */
+  const lastPrFor = (kid, skip) =>
+    S.pr
+      .filter(
+        (p) =>
+          p.klijent_id === kid &&
+          p.id !== skip &&
+          (p.status === "izdat" || p.status === "placen"),
+      )
+      .sort(
+        (a, b) =>
+          String(b.datum_izdavanja).localeCompare(String(a.datum_izdavanja)) ||
+          byNewest(a, b),
+      )[0] || null;
+  /* broj kako stoji na dokumentu: 01/2026 ili PR-01/2026 */
+  const numOf = (isPr, rb, god) => (isPr && rb ? "PR-" : "") + brojOf(rb, god);
 
   /* ---------- PDF: biblioteke, fontovi i logo se učitavaju tek kad zatrebaju ---------- */
   const ASSET = "/os-app/";
@@ -301,8 +388,24 @@ window.SKFakture = function (X) {
     const issued = f.status && f.status !== "nacrt";
     const iz = (issued ? f.izdavalac_snapshot : S.iz) || {};
     const ku = (issued ? f.kupac_snapshot : klOf(f.klijent_id)) || {};
+    if (f.pr)
+      return {
+        vrsta: "predracun",
+        broj: f.broj,
+        datum_izdavanja: f.datum_izdavanja,
+        mesto_izdavanja: f.mesto_izdavanja,
+        vazi_do: f.vazi_do,
+        period_od: f.period_od,
+        period_do: f.period_do,
+        poziv_na_broj: f.poziv_na_broj,
+        napomene: f.napomene,
+        izdavalac: iz,
+        kupac: ku,
+        stavke: f.stavke,
+      };
     const orig = f.storno_za_fakturu_id ? fkOf(f.storno_za_fakturu_id) : null;
     return {
+      avansi: f.avansi || [],
       broj: f.broj,
       datum_izdavanja: f.datum_izdavanja,
       mesto_izdavanja: f.mesto_izdavanja,
@@ -338,16 +441,20 @@ window.SKFakture = function (X) {
       doc,
       { ...lib, logo: lg },
       {
-        title: (isStorno(f) ? "Storno faktura " : "Faktura ") + f.broj,
+        title: docWord(f) + " " + f.broj,
         author: inp.izdavalac.naziv || "",
         subject: inp.kupac.naziv || "",
       },
     );
   }
+  const docWord = (f) =>
+    f.pr ? "Predračun" : isStorno(f) ? "Storno faktura" : "Faktura";
   const pdfPath = (f) =>
-    `pdf/${f.godina}/${pad2(f.redni_broj)}-${f.godina}.pdf`;
+    f.pr
+      ? `pdf/predracuni/${f.godina}/PR-${pad2(f.redni_broj)}-${f.godina}.pdf`
+      : `pdf/${f.godina}/${pad2(f.redni_broj)}-${f.godina}.pdf`;
   const fileName = (f) =>
-    `${isStorno(f) ? "Storno faktura" : "Faktura"} ${String(f.broj).replace("/", "-")} - ${kupacOf(f)}.pdf`
+    `${docWord(f)} ${String(f.broj).replace("/", "-")} - ${kupacOf(f)}.pdf`
       .replace(/[\\/:*?"<>|]+/g, " ")
       .replace(/\s+/g, " ");
   async function storePdf(f, bytes) {
@@ -360,7 +467,10 @@ window.SKFakture = function (X) {
         cacheControl: "60",
       });
     if (up.error) throw up.error;
-    const r = await db().rpc("fak_pdf", { p_id: f.id, p_path: path });
+    const r = await db().rpc(f.pr ? "pred_pdf" : "fak_pdf", {
+      p_id: f.id,
+      p_path: path,
+    });
     if (r.error) throw r.error;
     f.pdf_url = path;
   }
@@ -464,7 +574,7 @@ window.SKFakture = function (X) {
         key = cur;
       lostEd = null;
       toast(
-        "Faktura nije sačuvana.",
+        ed.pr ? "Predračun nije sačuvan." : "Faktura nije sačuvana.",
         () => {
           lostEd = was;
           nav(key);
@@ -503,6 +613,7 @@ window.SKFakture = function (X) {
       if (tab === "klijenti") renderKlijenti();
       else if (tab === "podesavanja") renderSettings();
       else if (tab === "kpo") renderKpo();
+      else if (tab === "predracuni") renderPrList();
       else renderList();
       fresher(h);
       return;
@@ -515,18 +626,59 @@ window.SKFakture = function (X) {
         lostEd = null;
         return renderEditor();
       }
-      // ~k{klijent} = nova za klijenta, ~s{id} = ispravka stornirane, ~{id} = dupliraj
+      // ~k{klijent} = nova za klijenta, ~s{id} = ispravka stornirane, ~p{id} = konačna za predračun,
+      // ~{id} = dupliraj (k, s i p nisu heks cifre, pa se ne mešaju sa uuid-om)
       ed = fresh(
         arg.startsWith("k")
           ? { klijent: arg.slice(1) }
           : arg.startsWith("s")
             ? { src: fkOf(arg.slice(1)), fix: true }
-            : arg
-              ? { src: fkOf(arg) }
-              : {},
+            : arg.startsWith("p")
+              ? { avans: prOf(arg.slice(1)) }
+              : arg
+                ? { src: fkOf(arg) }
+                : {},
       );
       ed.key = h;
       return renderEditor();
+    }
+    if (h.startsWith("fak-pr-nova")) {
+      setBack("fakture~predracuni", "Predračuni");
+      const arg = h.slice(12);
+      if (lostEd && lostEd.key === h) {
+        ed = lostEd;
+        lostEd = null;
+        return renderEditor();
+      }
+      // ~k{klijent} = novi za klijenta, ~{id} = dupliraj
+      ed = freshPr(
+        arg.startsWith("k")
+          ? { klijent: arg.slice(1) }
+          : arg
+            ? { src: prOf(arg) }
+            : {},
+      );
+      ed.key = h;
+      return renderEditor();
+    }
+    if (h.startsWith("fak-pr-")) {
+      setBack("fakture~predracuni", "Predračuni");
+      const p = prOf(h.slice(7));
+      if (!p) {
+        root.innerHTML = `<div class="state">Ovaj predračun ne postoji.<button class="pill" data-go="fakture~predracuni">Svi predračuni</button></div>`;
+        return;
+      }
+      if (p.status === "nacrt") {
+        if (lostEd && lostEd.key === h) {
+          ed = lostEd;
+          lostEd = null;
+        } else ed = fromPrDraft(p);
+        ed.key = h;
+        return renderEditor();
+      }
+      renderPrView(p);
+      fresher(h);
+      return;
     }
     if (h.startsWith("fak-")) {
       setBack("fakture", "Fakture");
@@ -574,13 +726,18 @@ window.SKFakture = function (X) {
   function head(tab) {
     const tabs = [
       ["lista", "Fakture", "fakture"],
+      ["predracuni", "Predračuni", "fakture~predracuni"],
       ["kpo", "KPO knjiga", "fakture~kpo"],
       ["klijenti", "Klijenti", "fakture~klijenti"],
       ["podesavanja", "Podešavanja", "fakture~podesavanja"],
     ];
     return `<div class="fk-hd">
       <h1>Fakture</h1>
-      <button class="pill solid" data-go="fak-nova">${I.plus}Nova faktura</button>
+      ${
+        tab === "predracuni"
+          ? `<button class="pill solid" data-go="fak-pr-nova">${I.plus}Novi predračun</button>`
+          : `<button class="pill solid" data-go="fak-nova">${I.plus}Nova faktura</button>`
+      }
     </div>
     <nav class="fk-tabs" aria-label="Fakture">${tabs
       .map(
@@ -589,7 +746,19 @@ window.SKFakture = function (X) {
       )
       .join("")}</nav>`;
   }
+  /* predračun: nacrt → čeka uplatu (ili istekao) → plaćen → fakturisan; ili poništen */
+  const prLabel = (p) => {
+    if (p.status === "nacrt") return ["nacrt", "Nacrt"];
+    if (p.status === "ponisten") return ["stornirana", "Poništen"];
+    if (p.status === "placen")
+      return p.faktura_id
+        ? ["fakturisan", "Fakturisan"]
+        : ["placena", "Plaćen"];
+    if (p.vazi_do && p.vazi_do < today()) return ["kasni", "Istekao"];
+    return ["izdata", "Čeka uplatu"];
+  };
   const stLabel = (f) => {
+    if (f.pr) return prLabel(f);
     if (isStorno(f)) return ["storno", "Storno"];
     if (f.status === "nacrt") return ["nacrt", "Nacrt"];
     if (f.status === "placena") return ["placena", "Plaćena"];
@@ -695,6 +864,8 @@ window.SKFakture = function (X) {
       <div class="fk-ov-s"><h2>Prihod po klijentu <small>${god}.</small></h2>${share}</div>
     </section>`;
   }
+  /* koliko je još ostalo da se plati (avans je već stigao) */
+  const due = (a) => a.reduce((s, f) => s + f.uk - (f.av || 0), 0);
   function tiles(rows) {
     const iss = rows.filter(isIssued),
       paid = rows.filter((f) => f.status === "placena"),
@@ -704,7 +875,7 @@ window.SKFakture = function (X) {
     return `<div class="fk-tiles">
       <div class="fk-tile"><span>Izdato</span><b>${money(total(iss))}</b><small>${cnt(iss.filter((f) => !isStorno(f)).length)}${iss.some(isStorno) ? " · sa stornom" : ""}</small></div>
       <div class="fk-tile"><span>Plaćeno</span><b>${money(total(paid))}</b><small>${cnt(paid.length)}</small></div>
-      <div class="fk-tile${lt.length ? " late" : ""}"><span>Neplaćeno</span><b>${money(total(open))}</b><small>${lt.length ? `${I.warn}${lt.length} ${plural(lt.length, "kasni", "kasne", "kasni")} · ${money(total(lt))}` : cnt(open.length)}</small></div>
+      <div class="fk-tile${lt.length ? " late" : ""}"><span>Neplaćeno</span><b>${money(due(open))}</b><small>${lt.length ? `${I.warn}${lt.length} ${plural(lt.length, "kasni", "kasne", "kasni")} · ${money(due(lt))}` : cnt(open.length)}</small></div>
     </div>`;
   }
   const ST = [
@@ -791,6 +962,118 @@ window.SKFakture = function (X) {
         </div>`
       : `<div class="fk-empty">Nijedna faktura ne odgovara filterima.<button class="pill sm" data-clear-f>Poništi filtere</button></div>`;
   }
+  /* ---------- predračuni: zbirovi, filteri, tabela ---------- */
+  const FP = { god: null, kl: "", st: "", q: "" };
+  const PST = [
+    ["", "Svi statusi"],
+    ["nacrt", "Nacrti"],
+    ["ceka", "Čekaju uplatu"],
+    ["avans", "Plaćeni, bez fakture"],
+    ["fakturisani", "Fakturisani"],
+    ["ponisteni", "Poništeni"],
+  ];
+  const prStOk = (p, st) =>
+    !st ||
+    (st === "nacrt" && p.status === "nacrt") ||
+    (st === "ceka" && p.status === "izdat") ||
+    (st === "avans" && freeAvans(p)) ||
+    (st === "fakturisani" && p.status === "placen" && !!p.faktura_id) ||
+    (st === "ponisteni" && p.status === "ponisten");
+  function prTiles(rows) {
+    const wait = rows.filter((p) => p.status === "izdat"),
+      paid = rows.filter((p) => p.status === "placen"),
+      open = paid.filter((p) => !p.faktura_id);
+    const cnt = (n) =>
+      `${n} ${plural(n, "predračun", "predračuna", "predračuna")}`;
+    const sum = (a, k) => a.reduce((s, p) => s + p[k], 0);
+    return `<div class="fk-tiles">
+      <div class="fk-tile"><span>Čeka uplatu</span><b>${money(sum(wait, "uk"))}</b><small>${cnt(wait.length)}</small></div>
+      <div class="fk-tile"><span>Uplaćen avans</span><b>${money(sum(paid, "upl"))}</b><small>${cnt(paid.length)}</small></div>
+      <div class="fk-tile${open.length ? " late" : ""}"><span>Za konačnu fakturu</span><b>${money(sum(open, "upl"))}</b><small>${open.length ? I.warn : ""}${cnt(open.length)}</small></div>
+    </div>`;
+  }
+  function renderPrList() {
+    if (FP.god === null) FP.god = yearOf(today());
+    const opt = (v, l, sel) =>
+      `<option value="${esc(v)}"${String(v) === String(sel) ? " selected" : ""}>${esc(l)}</option>`;
+    const kls = S.kl.filter(
+      (k) => !k.arhiviran || S.pr.some((p) => p.klijent_id === k.id),
+    );
+    const years = [
+      ...new Set([yearOf(today()), ...S.pr.map((p) => p.godina)]),
+    ].sort((a, b) => b - a);
+    root.innerHTML =
+      head("predracuni") +
+      (S.pr.length
+        ? `<div class="fk-filt" role="search">
+            <select class="fk-sel" data-fp="god" aria-label="Godina">${opt("", "Sve godine", FP.god || "")}${years
+              .map((y) => opt(y, y + ".", FP.god))
+              .join("")}</select>
+            <select class="fk-sel" data-fp="kl" aria-label="Klijent">${opt("", "Svi klijenti", FP.kl)}${kls
+              .map((k) => opt(k.id, k.naziv, FP.kl))
+              .join("")}</select>
+            <select class="fk-sel" data-fp="st" aria-label="Status">${PST.map(([v, l]) => opt(v, l, FP.st)).join("")}</select>
+            <label class="fk-q"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><input type="search" data-fp="q" value="${esc(FP.q)}" placeholder="Broj ili klijent" aria-label="Pretraži predračune" autocomplete="off"></label>
+          </div>
+          <div id="fkTiles"></div>
+          <div id="fkRows"></div>`
+        : `<div class="state">Još nema predračuna.<button class="pill solid" data-go="fak-pr-nova">${I.plus}Novi predračun</button></div>`);
+    if (S.pr.length) paintPrRows();
+  }
+  function paintPrRows() {
+    const box = $("#fkRows");
+    if (!box) return;
+    const base = S.pr.filter(
+      (p) =>
+        (!FP.god || p.godina === FP.god) && (!FP.kl || p.klijent_id === FP.kl),
+    );
+    $("#fkTiles").innerHTML = prTiles(base);
+    const q = fold(FP.q.trim());
+    const rows = base.filter(
+      (p) =>
+        prStOk(p, FP.st) &&
+        (!q || fold(p.broj).includes(q) || fold(kupacOf(p)).includes(q)),
+    );
+    box.innerHTML = rows.length
+      ? `<div class="fk-tbl" role="table" aria-label="Predračuni">
+          <div class="fk-tr fk-th fk-prr" role="row"><span>Broj</span><span>Datum</span><span>Klijent</span><span class="r">Iznos</span><span>Status</span><span>Važi do</span><span></span></div>
+          ${rows
+            .map((p, i) => {
+              const [c] = prLabel(p);
+              return `<div class="fk-tr fk-prr ${c}" role="row" data-open="${esc(p.id)}" tabindex="0" style="animation-delay:${adl(0.06 + Math.min(i, 12) * 0.03)}s">
+                <span class="b">${esc(p.broj)}</span>
+                <span class="d">${esc(D.date(p.datum_izdavanja))}</span>
+                <span class="k">${esc(kupacOf(p))}</span>
+                <span class="r a">${money(p.uk)}</span>
+                <span>${badge(p)}</span>
+                <span class="d rok">${esc(D.date(p.vazi_do)) || "—"}</span>
+                <span class="acts">${
+                  p.status !== "nacrt"
+                    ? `<button class="fk-ib" data-pdf="${esc(p.id)}" title="Preuzmi PDF" aria-label="Preuzmi PDF ${esc(p.broj)}">${I.dl}</button>`
+                    : ""
+                }<button class="fk-ib" data-menu="${esc(p.id)}" title="Još" aria-label="Radnje za ${esc(p.broj)}" aria-haspopup="menu">${I.more}</button></span>
+              </div>`;
+            })
+            .join("")}
+        </div>`
+      : `<div class="fk-empty">Nijedan predračun ne odgovara filterima.<button class="pill sm" data-clear-fp>Poništi filtere</button></div>`;
+  }
+  root.addEventListener("input", (e) => {
+    const t = e.target.closest("[data-fp]");
+    if (!t || !$("#fkRows")) return;
+    const k = t.dataset.fp;
+    FP[k] = k === "god" ? (t.value ? +t.value : 0) : t.value;
+    $("#fkRows").classList.add("fk-quiet");
+    $("#fkTiles").classList.add("fk-quiet");
+    paintPrRows();
+  });
+  root.addEventListener("click", (e) => {
+    if (e.target.closest("[data-clear-fp]")) {
+      FP.kl = FP.st = FP.q = "";
+      rerender();
+    }
+  });
+
   root.addEventListener("input", (e) => {
     const t = e.target.closest("[data-f]");
     if (!t || !$("#fkRows")) return;
@@ -809,32 +1092,35 @@ window.SKFakture = function (X) {
     const p = e.target.closest("[data-pdf]");
     if (p) {
       e.stopPropagation();
-      const f = fkOf(p.dataset.pdf);
+      const f = docOf(p.dataset.pdf);
       if (f) busy(p, () => downloadPdf(f));
       return;
     }
     const m = e.target.closest("[data-menu]");
     if (m) {
       e.stopPropagation();
-      const f = fkOf(m.dataset.menu);
+      const f = docOf(m.dataset.menu);
       if (f) openMenu(m, f);
       return;
     }
     const a = e.target.closest("[data-act]");
     if (a) {
-      const f = fkOf(a.dataset.id);
+      const f = docOf(a.dataset.id);
       if (f) act(a.dataset.act, f, a);
       return;
     }
     const o = e.target.closest("[data-open]");
-    if (o && !e.target.closest("button, select, input, a"))
-      nav("fak-" + o.dataset.open);
+    if (o && !e.target.closest("button, select, input, a")) {
+      const d = docOf(o.dataset.open);
+      if (d) nav(hrefOf(d));
+    }
   });
   root.addEventListener("keydown", (e) => {
     const o = e.target.closest && e.target.closest("[data-open]");
     if (o && e.target === o && (e.key === "Enter" || e.key === " ")) {
       e.preventDefault();
-      nav("fak-" + o.dataset.open);
+      const d = docOf(o.dataset.open);
+      if (d) nav(hrefOf(d));
     }
   });
   async function busy(btn, fn) {
@@ -854,6 +1140,7 @@ window.SKFakture = function (X) {
 
   /* ---------- radnje nad fakturom (meni u listi i dugmad na pregledu) ---------- */
   function actsOf(f) {
+    if (f.pr) return prActsOf(f);
     if (f.status === "nacrt")
       return [
         ["open", I.edit, "Otvori nacrt"],
@@ -864,7 +1151,8 @@ window.SKFakture = function (X) {
     if (isStorno(f)) return del ? [...out, del] : out;
     if (f.status === "izdata")
       out.push(["paid", I.check, "Označi kao plaćenu"]);
-    if (f.status === "placena") {
+    // plaćena avansom: novac je stigao po predračunu, pa nema ni "vrati" ni posebne uplate
+    if (f.status === "placena" && !byAvans(f)) {
       const fin = X.fin && X.fin();
       if (fin) out.push(["fin", I.coin, fin.invLabel(pub(f))]);
       out.push(["unpaid", I.undo, "Vrati na neplaćenu"]);
@@ -887,6 +1175,51 @@ window.SKFakture = function (X) {
       (x) =>
         x.godina === f.godina &&
         x.redni_broj > f.redni_broj &&
+        x.status !== "nacrt",
+    );
+  /* predračun: prva radnja je glavno dugme na pregledu */
+  function prActsOf(p) {
+    if (p.status === "nacrt")
+      return [
+        ["open", I.edit, "Otvori nacrt"],
+        ["del", I.trash, "Obriši nacrt", "danger"],
+      ];
+    const pdf = ["pdf", I.dl, "Preuzmi PDF"];
+    const dup = ["dup", I.copy, "Dupliraj u novi predračun"];
+    const del = canDelPr(p) && ["del", I.trash, "Obriši predračun", "danger"];
+    const fin = X.fin && X.fin();
+    const finAct = fin && ["fin", I.coin, fin.invLabel(pubPr(p))];
+    let out;
+    if (p.status === "izdat")
+      out = [
+        pdf,
+        ["prpaid", I.check, "Označi kao plaćen"],
+        dup,
+        ["prcancel", I.storno, "Poništi", "danger"],
+      ];
+    else if (p.status === "placen") {
+      const f = p.faktura_id && fkOf(p.faktura_id);
+      out = p.faktura_id
+        ? [f && ["openfak", I.doc, `Faktura ${f.broj}`], pdf, finAct, dup]
+        : [
+            ["prfak", I.send, "Napravi konačnu fakturu"],
+            pdf,
+            finAct,
+            ["prunpaid", I.undo, "Vrati na neplaćen"],
+            dup,
+          ];
+    } else out = [pdf, dup];
+    if (del) out.push(del);
+    return out.filter(Boolean);
+  }
+  /* izdat predračun se briše samo ako je poslednji u godini i nije plaćen; ista pravila ima pred_obrisi */
+  const canDelPr = (p) =>
+    p.status !== "nacrt" &&
+    p.status !== "placen" &&
+    !S.pr.some(
+      (x) =>
+        x.godina === p.godina &&
+        x.redni_broj > p.redni_broj &&
         x.status !== "nacrt",
     );
   let menuEl = null;
@@ -923,7 +1256,7 @@ window.SKFakture = function (X) {
       const a = e.target.closest("[data-act]");
       if (!a) return;
       closeMenu();
-      act(a.dataset.act, fkOf(a.dataset.id), btn);
+      act(a.dataset.act, docOf(a.dataset.id), btn);
     });
     const first = m.querySelector("button");
     if (first) first.focus({ preventScroll: true });
@@ -955,6 +1288,7 @@ window.SKFakture = function (X) {
 
   function act(a, f, btn) {
     if (!f) return;
+    if (f.pr) return prAct(a, f, btn);
     if (a === "open") return nav("fak-" + f.id);
     if (a === "pdf") return busy(btn, () => downloadPdf(f));
     if (a === "dup") return nav("fak-nova~" + f.id);
@@ -1040,6 +1374,10 @@ window.SKFakture = function (X) {
     const s = keep(r.data);
     const o = fkOf(f.id);
     if (o) o.status = "stornirana";
+    // avans stornirane fakture ponovo je slobodan za ispravljenu fakturu (isto radi baza)
+    S.pr.forEach((p) => {
+      if (p.faktura_id === f.id) p.faktura_id = null;
+    });
     let bytes = null;
     try {
       bytes = await makePdf(s);
@@ -1055,6 +1393,99 @@ window.SKFakture = function (X) {
     load(true).catch(() => {});
   }
 
+  /* ---------- radnje nad predračunom ---------- */
+  function prAct(a, p, btn) {
+    if (a === "open") return nav("fak-pr-" + p.id);
+    if (a === "pdf") return busy(btn, () => downloadPdf(p));
+    if (a === "dup") return nav("fak-pr-nova~" + p.id);
+    if (a === "prpaid") return prPaidSheet(p);
+    if (a === "prunpaid") return busy(btn, () => setPrPaid(p, null));
+    if (a === "prfak") return nav("fak-nova~p" + p.id);
+    if (a === "openfak") return nav("fak-" + p.faktura_id);
+    if (a === "fin") {
+      const fin = X.fin && X.fin();
+      return fin && fin.fromInvoice(pubPr(p)).catch((e) => toast(errText(e)));
+    }
+    if (a === "prcancel") return prCancelSheet(p);
+    if (a === "del") return p.status === "nacrt" ? deleteDraft(p) : deletePr(p);
+  }
+  async function setPrPaid(p, d, iznos) {
+    const r = await db().rpc("pred_placen", {
+      p_id: p.id,
+      p_datum: d,
+      p_iznos: iznos == null ? null : paraStr(iznos),
+    });
+    if (r.error) throw r.error;
+    keepPr(r.data);
+    rerender();
+    if (d)
+      toast(
+        `Predračun ${p.broj} je plaćen.`,
+        () => setPrPaid(p, null).catch((e) => toast(errText(e))),
+        "Poništi",
+      );
+    else toast(`Predračun ${p.broj} je ponovo neplaćen.`);
+  }
+  function prPaidSheet(p) {
+    sheet(
+      `<h3>Uplata po predračunu ${esc(p.broj)}</h3>
+       <div class="fk-sum"><span>${esc(kupacOf(p))}</span><b>${money(p.uk)} RSD</b></div>
+       <div class="fk-g2">
+         <label class="fk-f"><span>Datum uplate</span><input name="d" type="date" value="${today()}" required></label>
+         <label class="fk-f"><span>Uplaćeno (RSD)</span><input name="iznos" value="${money(p.uk)}" inputmode="decimal" autocomplete="off"></label>
+       </div>
+       <p class="fk-err"></p>
+       <div class="row2"><button type="button" class="pill" data-close>Otkaži</button><button type="submit" class="pill solid">${I.check}Označi kao plaćen</button></div>`,
+      async (form) => {
+        const d = form.elements.d.value;
+        if (!d) throw { code: "P0001", message: "Upiši datum uplate." };
+        const iz = parseMoney(form.elements.iznos.value);
+        if (!(iz > 0))
+          throw { code: "P0001", message: "Upiši koliko je uplaćeno." };
+        await setPrPaid(p, d, iz);
+      },
+    );
+  }
+  function prCancelSheet(p) {
+    sheet(
+      `<h3>Poništi predračun ${esc(p.broj)}?</h3>
+       <div class="fk-sum"><span>${esc(kupacOf(p))}</span><b>${money(p.uk)} RSD</b></div>
+       <p>Poništen predračun ostaje u listi pod svojim brojem i više se ne plaća.</p>
+       <p class="fk-err"></p>
+       <div class="row2"><button type="button" class="pill" data-close>Otkaži</button><button type="submit" class="pill danger solid">Poništi</button></div>`,
+      async () => {
+        const r = await db().rpc("pred_ponisti", { p_id: p.id });
+        if (r.error) throw r.error;
+        keepPr(r.data);
+        rerender();
+        toast(`Predračun ${p.broj} je poništen.`);
+      },
+    );
+  }
+  function deletePr(p) {
+    sheet(
+      `<h3>Obriši predračun ${esc(p.broj)}?</h3>
+       <div class="fk-sum"><span>${esc(kupacOf(p))}</span><b>${money(p.uk)} RSD</b></div>
+       <p>Briše se zauvek, zajedno sa PDF-om. Broj ${esc(p.broj)} dobija sledeći predračun.</p>
+       <p class="fk-msg w">${I.warn}Briši samo ono što kupac nije dobio. Ako je predračun poslat, poništi ga.</p>
+       <p class="fk-err"></p>
+       <div class="row2"><button type="button" class="pill" data-close>Otkaži</button><button type="submit" class="pill danger solid">Obriši</button></div>`,
+      async () => {
+        const r = await db().rpc("pred_obrisi", { p_id: p.id });
+        if (r.error) throw r.error;
+        S.pr = S.pr.filter((x) => x.id !== p.id);
+        db()
+          .storage.from("fakture")
+          .remove([p.pdf_url || pdfPath(p)])
+          .then((x) => x.error && console.warn("[fakture] pdf ostao", x.error))
+          .catch((e) => console.warn("[fakture] pdf ostao", e));
+        toast(`Predračun ${p.broj} je obrisan.`);
+        if (cur === "fakture~predracuni") rerender();
+        else nav("fakture~predracuni");
+      },
+    );
+  }
+
   /* ---------- forma: nova faktura / nacrt ---------- */
   const stavkaIn = (s) => ({
     opis: s.opis || "",
@@ -1063,9 +1494,44 @@ window.SKFakture = function (X) {
     kolS: D.qty(Math.abs(s.kol)),
     cenaS: money(Math.abs(s.cena)),
   });
+  const blankItem = (k) => ({
+    opis: (k && k.opis_usluge) || "",
+    jedinica_mere: (k && k.jedinica_mere) || "usluga",
+    vrsta: "usluga",
+    kolS: "1",
+    cenaS: "",
+  });
+  /* predračun: period usluge (ovde datum_prometa_od/do) i rok za uplatu (ovde rok_placanja) */
+  function prDefaults(st, touched) {
+    const k = klOf(st.klijent_id);
+    const prev = lastPrFor(st.klijent_id, st.id);
+    if (!touched.promet) {
+      // nastavlja se na period prethodnog predračuna, ako je blizu; inače od dana izdavanja do kraja meseca
+      const nx = prev && prev.period_do ? addDays(prev.period_do, 1) : null;
+      const od =
+        nx && Math.abs(D.days(nx, st.datum_izdavanja)) <= 31
+          ? nx
+          : st.datum_izdavanja;
+      st.datum_prometa_od = od;
+      st.datum_prometa_do = monthEnd(od);
+    }
+    if (!touched.rok)
+      st.rok_placanja = addDays(st.datum_izdavanja, k ? k.rok_placanja : 8);
+    if (!touched.stavke) {
+      const src = st.src || prev || lastFor(st.klijent_id);
+      st.stavke =
+        src && src.stavke.length ? src.stavke.map(stavkaIn) : [blankItem(k)];
+    }
+  }
   function clientDefaults(st, touched) {
+    if (st.pr) return prDefaults(st, touched);
     const k = klOf(st.klijent_id);
     const prev = lastFor(st.klijent_id, st.id);
+    // avans drugog klijenta ne može na ovu fakturu
+    st.avansi = (st.avansi || []).filter((id) => {
+      const p = prOf(id);
+      return p && p.klijent_id === st.klijent_id;
+    });
     if (!touched.promet) {
       if (prev && prev.datum_prometa_do) {
         const od = addDays(prev.datum_prometa_do, 1);
@@ -1091,7 +1557,7 @@ window.SKFakture = function (X) {
             ];
     }
   }
-  function fresh({ klijent, src, fix }) {
+  function fresh({ klijent, src, fix, avans }) {
     const t = today();
     const active = S.kl.filter((k) => !k.arhiviran);
     const last = S.fk.find(
@@ -1099,6 +1565,7 @@ window.SKFakture = function (X) {
         !isStorno(f) && klOf(f.klijent_id) && !klOf(f.klijent_id).arhiviran,
     );
     const kid =
+      (avans && avans.klijent_id) ||
       (klijent && klOf(klijent) && klijent) ||
       (src && src.klijent_id) ||
       (last && last.klijent_id) ||
@@ -1111,21 +1578,87 @@ window.SKFakture = function (X) {
       datum_izdavanja: t,
       mesto_izdavanja: (S.iz && S.iz.mesto_izdavanja) || "",
       napomene: "",
-      src: src || null,
+      src: src || avans || null,
+      avansi: [],
       touched: {},
       dirty: false,
     };
+    if (avans && avans.period_od) {
+      // konačna faktura za predračun: promet je period sa predračuna
+      st.datum_prometa_od = avans.period_od;
+      st.datum_prometa_do = avans.period_do || avans.period_od;
+      st.touched.promet = true;
+    }
     clientDefaults(st, st.touched);
     if (src && fix) {
       // ispravka stornirane fakture: isti period prometa
       st.datum_prometa_od = src.datum_prometa_od || st.datum_prometa_od;
       st.datum_prometa_do = src.datum_prometa_do || st.datum_prometa_do;
     }
+    if (src && fix && src.avansi.length)
+      // ispravka fakture plaćene avansom: isti avans (storno ga je oslobodio)
+      st.avansi = src.avansi
+        .map((a) => a.id)
+        .filter((id) => prOf(id) && freeAvans(prOf(id)));
+    if (avans && freeAvans(avans)) st.avansi = [avans.id];
     st.poziv_na_broj = brojOf(st.redni_broj, yearOf(t));
     return st;
   }
+  function freshPr({ klijent, src }) {
+    const t = today();
+    const active = S.kl.filter((k) => !k.arhiviran);
+    const last = S.pr.find(
+      (p) => klOf(p.klijent_id) && !klOf(p.klijent_id).arhiviran,
+    );
+    const kid =
+      (klijent && klOf(klijent) && klijent) ||
+      (src && src.klijent_id) ||
+      (last && last.klijent_id) ||
+      (active[0] && active[0].id) ||
+      null;
+    const st = {
+      pr: true,
+      id: null,
+      klijent_id: kid,
+      redni_broj: nextPrNo(yearOf(t)),
+      datum_izdavanja: t,
+      mesto_izdavanja: (S.iz && S.iz.mesto_izdavanja) || "",
+      napomene: "",
+      src: src || null,
+      touched: {},
+      dirty: false,
+    };
+    clientDefaults(st, st.touched);
+    st.poziv_na_broj = pozivPr(st.redni_broj, yearOf(t));
+    return st;
+  }
+  function fromPrDraft(p) {
+    return {
+      pr: true,
+      id: p.id,
+      klijent_id: p.klijent_id,
+      redni_broj: p.redni_broj,
+      datum_izdavanja: p.datum_izdavanja,
+      mesto_izdavanja: p.mesto_izdavanja || "",
+      datum_prometa_od: p.period_od || "",
+      datum_prometa_do: p.period_do || "",
+      rok_placanja: p.vazi_do || "",
+      poziv_na_broj: p.poziv_na_broj || "",
+      napomene: p.napomene || "",
+      stavke: p.stavke.length ? p.stavke.map(stavkaIn) : [blankItem(null)],
+      touched: {
+        promet: true,
+        rok: true,
+        stavke: true,
+        poziv: p.poziv_na_broj !== pozivPr(p.redni_broj, p.godina),
+        broj: true,
+      },
+      dirty: false,
+    };
+  }
   function fromDraft(f) {
     return {
+      avansi: (f.avansi || []).map((a) => a.id),
       id: f.id,
       klijent_id: f.klijent_id,
       redni_broj: f.redni_broj,
@@ -1180,20 +1713,26 @@ window.SKFakture = function (X) {
     const save = [], // sprečava i nacrt
       issue = [], // sprečava izdavanje
       warn = [];
+    const pr = !!st.pr;
+    const list = pr ? S.pr : S.fk;
+    const num = (rb) => numOf(pr, rb, god);
     if (!st.klijent_id) save.push("Izaberi klijenta.");
     if (!st.datum_izdavanja) save.push("Upiši datum izdavanja.");
-    if (!(st.redni_broj >= 1)) save.push("Upiši broj fakture.");
+    if (!(st.redni_broj >= 1))
+      save.push(pr ? "Upiši broj predračuna." : "Upiši broj fakture.");
     else {
-      const others = S.fk.filter((f) => f.godina === god && f.id !== st.id);
+      const others = list.filter((f) => f.godina === god && f.id !== st.id);
       if (others.some((f) => f.redni_broj === st.redni_broj))
-        save.push(`Faktura ${brojOf(st.redni_broj, god)} već postoji.`);
+        save.push(
+          `${pr ? "Predračun" : "Faktura"} ${num(st.redni_broj)} već postoji.`,
+        );
       else {
         const max = others.reduce((m, f) => Math.max(m, f.redni_broj), 0);
         if (st.redni_broj > max + 1)
           warn.push(
             max
-              ? `Broj preskače redosled: poslednja u ${god}. je ${brojOf(max, god)}, sledeća bi bila ${brojOf(max + 1, god)}.`
-              : `Broj preskače redosled: prva faktura u ${god}. bi bila ${brojOf(1, god)}.`,
+              ? `Broj preskače redosled: poslednj${pr ? "i" : "a"} u ${god}. je ${num(max)}, sledeć${pr ? "i" : "a"} bi bi${pr ? "o" : "la"} ${num(max + 1)}.`
+              : `Broj preskače redosled: prv${pr ? "i predračun" : "a faktura"} u ${god}. bi bi${pr ? "o" : "la"} ${num(1)}.`,
           );
       }
     }
@@ -1202,16 +1741,25 @@ window.SKFakture = function (X) {
       st.datum_prometa_do &&
       st.datum_prometa_od > st.datum_prometa_do
     )
-      save.push("Datum prometa „od“ je posle datuma „do“.");
+      save.push(
+        pr
+          ? "Period usluge: datum „od“ je posle datuma „do“."
+          : "Datum prometa „od“ je posle datuma „do“.",
+      );
     const pd = st.datum_prometa_do || st.datum_prometa_od;
-    if (pd && st.datum_izdavanja && pd > st.datum_izdavanja)
+    // predračun se izdaje unapred, pa period posle datuma izdavanja nije greška
+    if (!pr && pd && st.datum_izdavanja && pd > st.datum_izdavanja)
       warn.push("Datum prometa je posle datuma izdavanja.");
     if (
       st.rok_placanja &&
       st.datum_izdavanja &&
       st.rok_placanja < st.datum_izdavanja
     )
-      issue.push("Rok plaćanja je pre datuma izdavanja.");
+      issue.push(
+        pr
+          ? "Rok za uplatu je pre datuma izdavanja."
+          : "Rok plaćanja je pre datuma izdavanja.",
+      );
     items.forEach((s, i) => {
       if (s.bad) save.push(`Stavka ${i + 1}: proveri količinu i cenu.`);
       else if (s.empty) return;
@@ -1220,22 +1768,84 @@ window.SKFakture = function (X) {
     });
     if (!items.some((s) => !s.empty)) issue.push("Dodaj bar jednu stavku.");
     else if (total <= 0) issue.push("Iznos za uplatu mora biti veći od nule.");
-    return { god, items, total, save, issue: save.concat(issue), warn };
-  }
-  /* faktura kakva bi bila izdata sada (za pregled) */
-  function asFaktura(st, c) {
+    /* avans (samo faktura): izabrani uplaćeni predračuni istog klijenta */
+    const avs = pr
+      ? []
+      : (st.avansi || []).map((id) => {
+          const p = prOf(id);
+          return p
+            ? {
+                id,
+                broj: p.broj,
+                datum_uplate: p.datum_uplate,
+                iznos: p.upl,
+                ok:
+                  p.status === "placen" &&
+                  p.klijent_id === st.klijent_id &&
+                  (!p.faktura_id || p.faktura_id === st.id),
+              }
+            : { id, broj: "?", datum_uplate: "", iznos: 0, ok: false };
+        });
+    avs
+      .filter((a) => !a.ok)
+      .forEach((a) =>
+        save.push(`Avans ${a.broj} više nije slobodan. Skini ga sa fakture.`),
+      );
+    const avans = avs.filter((a) => a.ok).reduce((s, a) => s + a.iznos, 0);
+    if (avans > 0 && total > 0 && avans > total)
+      issue.push("Avans je veći od iznosa fakture.");
+    if (!pr && !avs.length && st.klijent_id) {
+      const free = S.pr.filter(
+        (p) => p.klijent_id === st.klijent_id && freeAvans(p),
+      );
+      if (free.length)
+        warn.push(
+          `Klijent ima uplaćen avans bez fakture: ${free.map((p) => p.broj).join(", ")}.`,
+        );
+    }
     return {
+      god,
+      items,
+      total,
+      avs,
+      avans,
+      save,
+      issue: save.concat(issue),
+      warn,
+    };
+  }
+  /* dokument kakav bi bio izdat sada (za pregled) */
+  function asFaktura(st, c) {
+    const base = {
       status: "nacrt",
-      broj: brojOf(st.redni_broj, c.god),
+      broj: numOf(st.pr, st.redni_broj, c.god),
       klijent_id: st.klijent_id,
       datum_izdavanja: st.datum_izdavanja,
       mesto_izdavanja: st.mesto_izdavanja,
-      datum_prometa_od: st.datum_prometa_od,
-      datum_prometa_do: st.datum_prometa_do,
-      rok_placanja: st.rok_placanja,
       poziv_na_broj: st.poziv_na_broj,
       napomene: st.napomene,
       stavke: c.items.filter((s) => !s.empty),
+    };
+    if (st.pr)
+      return {
+        ...base,
+        pr: true,
+        vazi_do: st.rok_placanja,
+        period_od: st.datum_prometa_od,
+        period_do: st.datum_prometa_do,
+      };
+    return {
+      ...base,
+      datum_prometa_od: st.datum_prometa_od,
+      datum_prometa_do: st.datum_prometa_do,
+      rok_placanja: st.rok_placanja,
+      avansi: c.avs
+        .filter((a) => a.ok)
+        .map(({ broj, datum_uplate, iznos }) => ({
+          broj,
+          datum_uplate,
+          iznos,
+        })),
     };
   }
 
@@ -1274,13 +1884,22 @@ window.SKFakture = function (X) {
     </div>`;
 
   const edHead = (st) =>
-    `<h1>${st.id ? "Nacrt fakture" : "Nova faktura"}</h1>` +
+    `<h1>${
+      st.pr
+        ? st.id
+          ? "Nacrt predračuna"
+          : "Novi predračun"
+        : st.id
+          ? "Nacrt fakture"
+          : "Nova faktura"
+    }</h1>` +
     (st.id
       ? badge({ status: "nacrt" }) +
         `<button type="button" class="fk-ib fk-del" data-del-draft title="Obriši nacrt" aria-label="Obriši nacrt">${I.trash}</button>`
       : "");
   function renderEditor() {
     const st = ed;
+    const pr = !!st.pr;
     const god = yearOf(st.datum_izdavanja);
     const k = klOf(st.klijent_id);
     root.innerHTML = `
@@ -1292,11 +1911,11 @@ window.SKFakture = function (X) {
           <p class="fk-kl-l" id="fkKlL">${esc(klLine(k))}</p>
         </section>
         <section class="fk-sec fk-g2">
-          <label class="fk-f"><span>Broj fakture</span><span class="fk-no"><input name="redni_broj" value="${st.redni_broj ? pad2(st.redni_broj) : ""}" inputmode="numeric" maxlength="5" autocomplete="off"><b id="fkGod">/${god}</b></span></label>
+          <label class="fk-f"><span>${pr ? "Broj predračuna" : "Broj fakture"}</span><span class="fk-no">${pr ? '<b class="fk-no-p">PR-</b>' : ""}<input name="redni_broj" value="${st.redni_broj ? pad2(st.redni_broj) : ""}" inputmode="numeric" maxlength="5" autocomplete="off"><b id="fkGod">/${god}</b></span></label>
           <label class="fk-f"><span>Datum izdavanja</span><input name="datum_izdavanja" type="date" value="${esc(st.datum_izdavanja)}"></label>
-          <label class="fk-f"><span>Promet od</span><input name="datum_prometa_od" type="date" value="${esc(st.datum_prometa_od || "")}"></label>
-          <label class="fk-f"><span>Promet do</span><input name="datum_prometa_do" type="date" value="${esc(st.datum_prometa_do || "")}"></label>
-          <label class="fk-f"><span>Rok plaćanja <em id="fkRokN"></em></span><input name="rok_placanja" type="date" value="${esc(st.rok_placanja || "")}"></label>
+          <label class="fk-f"><span>${pr ? "Period usluge od" : "Promet od"}</span><input name="datum_prometa_od" type="date" value="${esc(st.datum_prometa_od || "")}"></label>
+          <label class="fk-f"><span>${pr ? "Period usluge do" : "Promet do"}</span><input name="datum_prometa_do" type="date" value="${esc(st.datum_prometa_do || "")}"></label>
+          <label class="fk-f"><span>${pr ? "Važi do" : "Rok plaćanja"} <em id="fkRokN"></em></span><input name="rok_placanja" type="date" value="${esc(st.rok_placanja || "")}"></label>
           <label class="fk-f"><span>Mesto izdavanja</span><input name="mesto_izdavanja" value="${esc(st.mesto_izdavanja)}" autocomplete="off"></label>
           <label class="fk-f fk-span2"><span>Poziv na broj</span><input name="poziv_na_broj" value="${esc(st.poziv_na_broj)}" autocomplete="off"></label>
         </section>
@@ -1306,21 +1925,23 @@ window.SKFakture = function (X) {
           <button type="button" class="pill fk-add" data-add-item>${I.plus}Dodaj stavku</button>
           <datalist id="fkJm"><option value="usluga"><option value="sat"><option value="mesec"><option value="kom"><option value="paušal"></datalist>
         </section>
+        ${pr ? "" : '<section class="fk-sec fk-avs" id="fkAvSec" hidden></section>'}
         <section class="fk-sec">
           <label class="fk-f"><span>Dodatna napomena (nije obavezna)</span><textarea name="napomene" rows="2" placeholder="Prikazuje se ispod fiksnih napomena">${esc(st.napomene)}</textarea></label>
         </section>
         <div class="fk-msgs" id="fkMsgs" aria-live="polite"></div>
         <div class="fk-bar">
-          <div class="fk-tot"><span>Ukupno za uplatu</span><b id="fkTot"></b></div>
+          <div class="fk-tot"><span id="fkTotL">Ukupno za uplatu</span><b id="fkTot"></b><small id="fkTotS"></small></div>
           <div class="fk-bar-b">
             <button type="button" class="pill" data-save>Sačuvaj nacrt</button>
             <button type="button" class="pill solid" data-issue>${I.send}Izdaj</button>
           </div>
         </div>
       </form>
-      <aside class="fk-prev" aria-label="Pregled fakture"><div class="fk-pages" id="fkPrev"></div></aside>
+      <aside class="fk-prev" aria-label="${pr ? "Pregled predračuna" : "Pregled fakture"}"><div class="fk-pages" id="fkPrev"></div></aside>
     </div>`;
     paintItems();
+    paintAvans();
     fitNo($("[name=redni_broj]"));
     update();
     repaint = () => update(true);
@@ -1352,11 +1973,47 @@ window.SKFakture = function (X) {
     t.style.height = "auto";
     t.style.height = t.scrollHeight + 2 + "px";
   }
+  /* avansi koje faktura može da uračuna: uplaćeni predračuni klijenta bez fakture (+ već izabrani) */
+  function paintAvans() {
+    const box = $("#fkAvSec");
+    if (!box || !ed || ed.pr) return;
+    const sel = new Set(ed.avansi || []);
+    const list = S.pr.filter(
+      (p) =>
+        p.klijent_id === ed.klijent_id &&
+        (sel.has(p.id) ||
+          (p.status === "placen" && (!p.faktura_id || p.faktura_id === ed.id))),
+    );
+    box.hidden = !list.length;
+    box.innerHTML = list.length
+      ? `<div class="fk-sec-h"><h2>Avans</h2></div>
+        <div class="fk-av">${list
+          .map((p) => {
+            const ok =
+              p.status === "placen" &&
+              (!p.faktura_id || p.faktura_id === ed.id);
+            return `<label class="fk-avc${sel.has(p.id) ? " on" : ""}${ok ? "" : " bad"}">
+              <input type="checkbox" name="av" value="${esc(p.id)}"${sel.has(p.id) ? " checked" : ""}>
+              <span class="fk-avk" aria-hidden="true">${I.check}</span>
+              <span class="fk-avb">${esc(p.broj)}</span>
+              <span class="fk-avd">${p.datum_uplate ? esc(D.date(p.datum_uplate)) : "—"}</span>
+              <b class="fk-ava">${money(p.upl || p.uk)}</b>
+            </label>`;
+          })
+          .join("")}</div>`
+      : "";
+  }
   let prevQ = false;
   function update(now) {
     if (!ed) return;
     const c = calc(ed);
-    $("#fkTot").textContent = money(c.total) + " RSD";
+    $("#fkTot").textContent = money(c.total - c.avans) + " RSD";
+    $("#fkTotL").textContent = c.avans
+      ? "Preostalo za uplatu"
+      : "Ukupno za uplatu";
+    $("#fkTotS").textContent = c.avans
+      ? `Ukupno ${money(c.total)} · avans −${money(c.avans)}`
+      : "";
     $("#fkGod").textContent = "/" + c.god;
     $$(".fk-it").forEach((row, i) => {
       const s = c.items[i];
@@ -1414,12 +2071,13 @@ window.SKFakture = function (X) {
       if (t.tagName === "TEXTAREA") grow(t);
       return update();
     }
+    if (t.name === "av") return; // avans se menja na change
     if (t.name === "redni_broj") {
       st.redni_broj = parseInt(t.value.replace(/\D/g, ""), 10) || 0;
       fitNo(t);
       st.touched.broj = true;
       if (!st.touched.poziv) {
-        st.poziv_na_broj = brojOf(st.redni_broj, yearOf(st.datum_izdavanja));
+        st.poziv_na_broj = pozivOf(st, yearOf(st.datum_izdavanja));
         $("[name=poziv_na_broj]").value = st.poziv_na_broj;
       }
     } else if (t.name === "poziv_na_broj") {
@@ -1434,6 +2092,16 @@ window.SKFakture = function (X) {
     const t = e.target,
       st = ed;
     if (!st || !t.name) return;
+    if (t.name === "av") {
+      const set = new Set(st.avansi || []);
+      if (t.checked) set.add(t.value);
+      else set.delete(t.value);
+      st.avansi = [...set];
+      st.dirty = true;
+      const lb = t.closest(".fk-avc");
+      if (lb) lb.classList.toggle("on", t.checked);
+      return update();
+    }
     if (t.name === "klijent_id") {
       if (t.value === "__new") {
         t.value = st.klijent_id || "";
@@ -1455,6 +2123,7 @@ window.SKFakture = function (X) {
       for (const n of ["datum_prometa_od", "datum_prometa_do", "rok_placanja"])
         $(`[name=${n}]`).value = st[n] || "";
       if (!st.touched.stavke) paintItems();
+      paintAvans();
       return update();
     }
     if (t.type === "date") {
@@ -1466,17 +2135,23 @@ window.SKFakture = function (X) {
         st.datum_izdavanja = v;
         const god = yearOf(v);
         if (god !== oldGod && !st.touched.broj) {
-          st.redni_broj = nextNo(god, st.id);
+          st.redni_broj = (st.pr ? nextPrNo : nextNo)(god, st.id);
           $("[name=redni_broj]").value = st.redni_broj;
         }
         if (!st.touched.poziv) {
-          st.poziv_na_broj = brojOf(st.redni_broj, god);
+          st.poziv_na_broj = pozivOf(st, god);
           $("[name=poziv_na_broj]").value = st.poziv_na_broj;
         }
         if (!st.touched.rok) {
           const k = klOf(st.klijent_id);
           st.rok_placanja = addDays(v, k ? k.rok_placanja : 8);
           $("[name=rok_placanja]").value = st.rok_placanja;
+        }
+        if (st.pr && !st.touched.promet) {
+          // period predračuna prati datum izdavanja dok ga niko ne promeni
+          prDefaults(st, { rok: true, stavke: true });
+          $("[name=datum_prometa_od]").value = st.datum_prometa_od || "";
+          $("[name=datum_prometa_do]").value = st.datum_prometa_do || "";
         }
       } else {
         st[t.name] = v;
@@ -1535,6 +2210,29 @@ window.SKFakture = function (X) {
   }
 
   function payload(st, c) {
+    const stavke = c.items
+      .filter((s) => !s.empty)
+      .map((s) => ({
+        opis: s.opis.trim(),
+        jedinica_mere: s.jedinica_mere.trim(),
+        vrsta: s.vrsta || "usluga",
+        kolicina: milliStr(s.kol),
+        cena: paraStr(s.cena),
+      }));
+    if (st.pr)
+      return {
+        id: st.id || null,
+        redni_broj: st.redni_broj,
+        klijent_id: st.klijent_id,
+        datum_izdavanja: st.datum_izdavanja,
+        mesto_izdavanja: st.mesto_izdavanja,
+        vazi_do: st.rok_placanja || "",
+        period_od: st.datum_prometa_od || "",
+        period_do: st.datum_prometa_do || "",
+        poziv_na_broj: st.poziv_na_broj,
+        napomene: st.napomene,
+        stavke,
+      };
     return {
       id: st.id || null,
       redni_broj: st.redni_broj,
@@ -1546,15 +2244,8 @@ window.SKFakture = function (X) {
       rok_placanja: st.rok_placanja || "",
       poziv_na_broj: st.poziv_na_broj,
       napomene: st.napomene,
-      stavke: c.items
-        .filter((s) => !s.empty)
-        .map((s) => ({
-          opis: s.opis.trim(),
-          jedinica_mere: s.jedinica_mere.trim(),
-          vrsta: s.vrsta || "usluga",
-          kolicina: milliStr(s.kol),
-          cena: paraStr(s.cena),
-        })),
+      stavke,
+      avansi: c.avs.filter((a) => a.ok).map((a) => a.id),
     };
   }
   async function persist(st) {
@@ -1564,19 +2255,22 @@ window.SKFakture = function (X) {
       update(true);
       throw { code: "P0001", message: c.save[0] };
     }
-    const r = await db().rpc("fak_sacuvaj", { p: payload(st, c) });
+    const r = await db().rpc(st.pr ? "pred_sacuvaj" : "fak_sacuvaj", {
+      p: payload(st, c),
+    });
     if (r.error) {
       if (r.error.code === "23505") {
         // neko je u međuvremenu uzeo ovaj broj: osveži i predloži sledeći slobodan
         await load(true).catch(() => {});
+        const nx = (st.pr ? nextPrNo : nextNo)(c.god, st.id);
         throw {
           code: "P0001",
-          message: `Broj ${brojOf(st.redni_broj, c.god)} je upravo zauzet. Sledeći slobodan je ${brojOf(nextNo(c.god, st.id), c.god)}.`,
+          message: `Broj ${numOf(st.pr, st.redni_broj, c.god)} je upravo zauzet. Sledeći slobodan je ${numOf(st.pr, nx, c.god)}.`,
         };
       }
       throw r.error;
     }
-    const f = keep(r.data);
+    const f = st.pr ? keepPr(r.data) : keep(r.data);
     st.id = f.id;
     st.dirty = false;
     return f;
@@ -1585,10 +2279,11 @@ window.SKFakture = function (X) {
     try {
       const f = await persist(ed);
       toast(`Nacrt ${f.broj} je sačuvan.`);
-      if (cur !== "fak-" + f.id) {
-        ed.key = "fak-" + f.id;
+      const key = hrefOf(f);
+      if (cur !== key) {
+        ed.key = key;
         cur = ed.key; // ista forma, nova adresa (bez ponovnog crtanja)
-        history.replaceState(null, "", "#fak-" + f.id);
+        history.replaceState(null, "", "#" + key);
         const h = $("#fkEdHd");
         if (h) h.innerHTML = edHead(ed);
       }
@@ -1597,19 +2292,23 @@ window.SKFakture = function (X) {
     }
   }
   function deleteDraft(f0) {
-    const f = f0 && f0.id ? f0 : ed && fkOf(ed.id);
+    const f = f0 && f0.id ? f0 : ed && (ed.pr ? prOf(ed.id) : fkOf(ed.id));
     if (!f) return;
+    const home = f.pr ? "fakture~predracuni" : "fakture";
     sheet(
       `<h3>Obriši nacrt ${esc(f.broj)}?</h3><p>Nacrt nije izdat, pa se briše zauvek. Broj ${esc(f.broj)} ostaje slobodan.</p><p class="fk-err"></p>
        <div class="row2"><button type="button" class="pill" data-close>Otkaži</button><button type="submit" class="pill danger solid">Obriši</button></div>`,
       async () => {
-        const r = await db().rpc("fak_obrisi", { p_id: f.id });
+        const r = await db().rpc(f.pr ? "pred_obrisi" : "fak_obrisi", {
+          p_id: f.id,
+        });
         if (r.error) throw r.error;
-        S.fk = S.fk.filter((x) => x.id !== f.id);
+        if (f.pr) S.pr = S.pr.filter((x) => x.id !== f.id);
+        else S.fk = S.fk.filter((x) => x.id !== f.id);
         if (ed && ed.id === f.id) ed.dirty = false;
         toast(`Nacrt ${f.broj} je obrisan.`);
-        if (cur === "fakture") rerender();
-        else nav("fakture");
+        if (cur === home) rerender();
+        else nav(home);
       },
     );
   }
@@ -1629,6 +2328,15 @@ window.SKFakture = function (X) {
         if (r.error) throw r.error;
         S.fk = S.fk.filter((x) => x.id !== f.id);
         if (orig) orig.status = back;
+        // isto kao u bazi: avans obrisane fakture je slobodan, a original posle brisanja storna ga vraća
+        S.pr.forEach((p) => {
+          if (p.faktura_id === f.id) p.faktura_id = null;
+        });
+        if (orig)
+          orig.avansi.forEach((a) => {
+            const p = prOf(a.id);
+            if (p) p.faktura_id = orig.id;
+          });
         kpoRows = null;
         const path = f.pdf_url || pdfPath(f);
         db()
@@ -1657,10 +2365,28 @@ window.SKFakture = function (X) {
       return;
     }
     const k = klOf(ed.klijent_id);
+    const avLine = c.avans
+      ? `<p>Avans ${c.avs
+          .filter((a) => a.ok)
+          .map((a) => esc(a.broj))
+          .join(", ")} (${money(c.avans)} RSD) se odbija od iznosa za uplatu. ${
+          c.avans >= c.total
+            ? "Faktura je odmah plaćena."
+            : `Za uplatu ostaje ${money(c.total - c.avans)} RSD.`
+        }</p>`
+      : "";
     sheet(
-      `<h3>Izdaj fakturu ${esc(brojOf(ed.redni_broj, c.god))}?</h3>
+      ed.pr
+        ? `<h3>Izdaj predračun ${esc(numOf(true, ed.redni_broj, c.god))}?</h3>
        <div class="fk-sum"><span>${esc(k ? k.naziv : "")}</span><b>${money(c.total)} RSD</b></div>
        ${c.warn.map((w) => `<p class="fk-msg w">${I.warn}${esc(w)}</p>`).join("")}
+       <p>Izdat predračun se više ne menja. PDF se pravi i preuzima odmah.</p>
+       <p class="fk-err"></p>
+       <div class="row2"><button type="button" class="pill" data-close>Nazad</button><button type="submit" class="pill solid">${I.send}Izdaj</button></div>`
+        : `<h3>Izdaj fakturu ${esc(brojOf(ed.redni_broj, c.god))}?</h3>
+       <div class="fk-sum"><span>${esc(k ? k.naziv : "")}</span><b>${money(c.total)} RSD</b></div>
+       ${c.warn.map((w) => `<p class="fk-msg w">${I.warn}${esc(w)}</p>`).join("")}
+       ${avLine}
        <p>Izdata faktura se više ne menja. Ispravka ide samo kroz storno. PDF se pravi i preuzima odmah.</p>
        <p class="fk-err"></p>
        <div class="row2"><button type="button" class="pill" data-close>Nazad</button><button type="submit" class="pill solid">${I.send}Izdaj</button></div>`,
@@ -1677,10 +2403,19 @@ window.SKFakture = function (X) {
   }
   async function issue() {
     pdfLib().catch(() => {}); // učitavanje biblioteka paralelno sa upisom
+    const isPr = !!ed.pr;
     const draft = await persist(ed);
-    const r = await db().rpc("fak_izdaj", { p_id: draft.id });
+    const r = await db().rpc(isPr ? "pred_izdaj" : "fak_izdaj", {
+      p_id: draft.id,
+    });
     if (r.error) throw r.error;
-    const f = keep(r.data);
+    const f = isPr ? keepPr(r.data) : keep(r.data);
+    // avans je sada uračunat u ovu fakturu (isto je upisala i baza)
+    if (!isPr)
+      f.avansi.forEach((a) => {
+        const p = prOf(a.id);
+        if (p) p.faktura_id = f.id;
+      });
     ed.dirty = false;
     let bytes = null,
       pdfErr = null;
@@ -1695,11 +2430,14 @@ window.SKFakture = function (X) {
     closeSheet();
     ed = null;
     paintDash();
-    nav("fak-" + f.id);
+    nav(hrefOf(f));
+    const what = isPr
+      ? `Predračun ${f.broj} je izdat`
+      : `Faktura ${f.broj} je izdata`;
     toast(
       pdfErr
-        ? `Faktura ${f.broj} je izdata, ali PDF nije sačuvan. Klikni „Preuzmi PDF“.`
-        : `Faktura ${f.broj} je izdata.`,
+        ? `${what}, ali PDF nije sačuvan. Klikni „Preuzmi PDF“.`
+        : `${what}.`,
     );
   }
 
@@ -1712,9 +2450,26 @@ window.SKFakture = function (X) {
     const facts = [
       ["Kupac", esc(k)],
       ["Iznos", `<b class="fk-amt">${money(f.uk)} RSD</b>`],
+      f.av > 0 && [
+        "Avans",
+        f.avansi
+          .map((a) => {
+            const p = prOf(a.id);
+            const no = p
+              ? `<a href="#fak-pr-${esc(p.id)}">${esc(a.broj)}</a>`
+              : esc(a.broj);
+            return `${no} · −${money(a.iznos)} RSD`;
+          })
+          .join("<br>"),
+      ],
+      f.av > 0 && ["Za uplatu", `${money(f.uk - f.av)} RSD`],
       ["Datum izdavanja", esc(D.date(f.datum_izdavanja))],
-      !isStorno(f) && ["Rok plaćanja", esc(D.date(f.rok_placanja)) || "—"],
-      f.status === "placena" && ["Plaćena", esc(D.date(f.datum_placanja))],
+      !isStorno(f) &&
+        !byAvans(f) && ["Rok plaćanja", esc(D.date(f.rok_placanja)) || "—"],
+      f.status === "placena" && [
+        byAvans(f) ? "Plaćena avansom" : "Plaćena",
+        esc(D.date(f.datum_placanja)),
+      ],
       orig && [
         "Storno fakture",
         `<a href="#fak-${esc(orig.id)}">${esc(orig.broj)}</a>`,
@@ -1748,6 +2503,52 @@ window.SKFakture = function (X) {
     repaint = () => {
       const box = $("#fkPrev");
       if (box) box.innerHTML = pagesHtml(f);
+    };
+  }
+
+  /* ---------- izdat predračun: pregled + radnje ---------- */
+  function renderPrView(p) {
+    const [c, t] = prLabel(p);
+    const f = p.faktura_id ? fkOf(p.faktura_id) : null;
+    const per =
+      p.period_od && p.period_do && p.period_od !== p.period_do
+        ? `${D.date(p.period_od)} – ${D.date(p.period_do)}`
+        : D.date(p.period_od || p.period_do);
+    const facts = [
+      ["Kupac", esc(kupacOf(p))],
+      ["Iznos", `<b class="fk-amt">${money(p.uk)} RSD</b>`],
+      ["Datum izdavanja", esc(D.date(p.datum_izdavanja))],
+      p.vazi_do && ["Važi do", esc(D.date(p.vazi_do))],
+      per && ["Period usluge", esc(per)],
+      p.status === "placen" && [
+        "Uplaćeno",
+        `${esc(D.date(p.datum_uplate))} · ${money(p.upl)} RSD`,
+      ],
+      f && ["Faktura", `<a href="#fak-${esc(f.id)}">${esc(f.broj)}</a>`],
+    ].filter(Boolean);
+    const acts = prActsOf(p);
+    const note =
+      p.status === "ponisten"
+        ? "Predračun je poništen."
+        : "Predračun nije faktura i ne ulazi u KPO knjigu.";
+    root.innerHTML = `
+    <div class="fk-ed fk-vw">
+      <div class="fk-side">
+        <div class="fk-ed-hd"><h1>Predračun ${esc(p.broj)}</h1><span class="fk-st ${c}">${esc(t)}</span></div>
+        <dl class="fk-facts">${facts.map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join("")}</dl>
+        <div class="fk-acts">${acts
+          .map(
+            ([a, ic, label, cls], i) =>
+              `<button type="button" class="pill${i === 0 ? " solid" : ""}${cls ? " " + cls : ""}" data-act="${a}" data-id="${esc(p.id)}">${ic}${esc(label)}</button>`,
+          )
+          .join("")}</div>
+        <p class="fk-lock">${note}</p>
+      </div>
+      <aside class="fk-prev" aria-label="Pregled predračuna"><div class="fk-pages" id="fkPrev">${pagesHtml(p)}</div></aside>
+    </div>`;
+    repaint = () => {
+      const box = $("#fkPrev");
+      if (box) box.innerHTML = pagesHtml(p);
     };
   }
 
@@ -1935,8 +2736,12 @@ window.SKFakture = function (X) {
   /* ---------- klijenti ---------- */
   function renderKlijenti() {
     const count = (id) => S.fk.filter((f) => f.klijent_id === id).length;
+    // klijent sa predračunom se takođe ne briše (strani ključ u bazi), nego arhivira
+    const docs = (id) =>
+      count(id) + S.pr.filter((p) => p.klijent_id === id).length;
     const card = (k, i) => {
-      const n = count(k.id);
+      const n = count(k.id),
+        nd = docs(k.id);
       return `<article class="fk-kc${k.arhiviran ? " arh" : ""}" style="animation-delay:${adl(0.08 + i * 0.04)}s">
         <h3>${esc(k.naziv)}</h3>
         <p>${esc([k.adresa, k.mesto].filter(Boolean).join(", ")) || "&nbsp;"}</p>
@@ -1944,10 +2749,10 @@ window.SKFakture = function (X) {
         <p class="m">${esc([k.opis_usluge, k.jedinica_mere, k.rok_placanja + " " + D.danaWord(k.rok_placanja)].filter(Boolean).join(" · "))}</p>
         <div class="fk-kc-b">
           <span class="fk-kc-n">${n} ${plural(n, "faktura", "fakture", "faktura")}</span>
-          ${k.arhiviran ? "" : `<button class="pill sm" data-go="fak-nova~k${esc(k.id)}">${I.plus}Faktura</button>`}
+          ${k.arhiviran ? "" : `<button class="pill sm" data-go="fak-nova~k${esc(k.id)}">${I.plus}Faktura</button><button class="pill sm" data-go="fak-pr-nova~k${esc(k.id)}">${I.plus}Predračun</button>`}
           <button class="fk-ib" data-kl-edit="${esc(k.id)}" title="Izmeni" aria-label="Izmeni ${esc(k.naziv)}">${I.edit}</button>
           ${
-            n
+            nd
               ? `<button class="fk-ib" data-kl-arh="${esc(k.id)}" title="${k.arhiviran ? "Vrati iz arhive" : "Arhiviraj"}" aria-label="${k.arhiviran ? "Vrati iz arhive" : "Arhiviraj"} ${esc(k.naziv)}">${I.box}</button>`
               : `<button class="fk-ib" data-kl-del="${esc(k.id)}" title="Obriši" aria-label="Obriši ${esc(k.naziv)}">${I.trash}</button>`
           }
@@ -2202,7 +3007,11 @@ window.SKFakture = function (X) {
     /* Skeylo Finance: izdate fakture (plaćene se nude kao uplata); podaci stariji od minuta se osveže */
     async list() {
       if (!S.ready || Date.now() - (S.at || 0) > 60000) await load(!!S.ready);
-      return S.fk.filter((f) => f.status !== "nacrt").map(pub);
+      // novac stiže po predračunu (avans); faktura plaćena avansom nema posebnu uplatu
+      return [
+        ...S.fk.filter((f) => f.status !== "nacrt" && !byAvans(f)).map(pub),
+        ...S.pr.filter((p) => p.status === "placen").map(pubPr),
+      ];
     },
     /* dashboard kartica: prefetch podataka da lista stoji odmah */
     warm() {

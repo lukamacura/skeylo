@@ -125,10 +125,38 @@
     FOOT = 781.8898, // linija iznad podnožja
     LIMIT = FOOT - 22; // dokle sme sadržaj
 
-  /* Napomene koje uvek stoje na fakturi. */
-  function notesOf(f) {
+  /* avansi na konačnoj fakturi: [{broj, datum_uplate, iznos (pare)}]; predračun i storno ih nemaju */
+  const avansiOf = (f) =>
+    f.vrsta === "predracun" || f.storno_za
+      ? []
+      : (f.avansi || []).filter((a) => a && a.iznos > 0);
+
+  /* Napomene koje uvek stoje na fakturi (total = zbir stavki, za avans). */
+  function notesOf(f, total) {
     const out = ["Obveznik nije u sistemu PDV-a."];
-    if (!f.storno_za) {
+    if (f.vrsta === "predracun") {
+      /* predračun je poziv na avansno plaćanje, ne račun: ne ulazi u KPO */
+      const racun = (f.izdavalac || {}).tekuci_racun;
+      if (racun)
+        out.push(
+          `Uplatu izvršiti${f.vazi_do ? ` do ${date(f.vazi_do)}` : ""} na tekući račun ${racun}` +
+            (f.poziv_na_broj ? `, poziv na broj: ${f.poziv_na_broj}.` : "."),
+        );
+      out.push(`Svrha uplate: avans po predračunu ${f.broj}.`);
+      out.push(
+        "Predračun nije račun. Po izvršenoj usluzi izdaje se faktura u kojoj se uplaćeni avans odbija od iznosa za uplatu.",
+      );
+      out.push("Predračun je punovažan bez pečata i potpisa.");
+      return out;
+    }
+    const av = avansiOf(f);
+    const paidAll =
+      av.length > 0 &&
+      total != null &&
+      total - av.reduce((s, a) => s + a.iznos, 0) <= 0;
+    if (paidAll)
+      out.push("Iznos fakture je u celosti izmiren avansnom uplatom.");
+    else if (!f.storno_za) {
       if (f.rok_placanja && f.datum_izdavanja) {
         const n = days(f.datum_izdavanja, f.rok_placanja);
         out.push(
@@ -150,11 +178,14 @@
 
   /* f: { broj, datum_izdavanja, mesto_izdavanja, datum_prometa_od, datum_prometa_do,
           rok_placanja, poziv_na_broj, napomene, storno_za, izdavalac{}, kupac{},
-          stavke: [{opis, jedinica_mere, kol (hiljaditi), cena (pare), iznos? (pare)}] }
+          stavke: [{opis, jedinica_mere, kol (hiljaditi), cena (pare), iznos? (pare)}],
+          avansi?: [{broj, datum_uplate, iznos (pare)}],
+          vrsta?: "predracun" (+ vazi_do, period_od, period_do) }
      logo: { w, h } (piksela) ili null. Vraća { pages: [[op]], total }. */
   function faktura(f, logo) {
     const iz = f.izdavalac || {},
       ku = f.kupac || {};
+    const isPr = f.vrsta === "predracun";
     const pages = [];
     let ops;
     const text = (x, y, str, size, bold, c, align) => {
@@ -220,25 +251,31 @@
     text(
       R,
       62,
-      f.storno_za ? "STORNO FAKTURA" : "FAKTURA",
+      f.storno_za ? "STORNO FAKTURA" : isPr ? "PREDRAČUN" : "FAKTURA",
       26,
       true,
       C.dark,
       "r",
     );
-    const promet =
-      f.datum_prometa_od &&
-      f.datum_prometa_do &&
-      f.datum_prometa_od !== f.datum_prometa_do
-        ? `${date(f.datum_prometa_od)} – ${date(f.datum_prometa_do)}`
-        : date(f.datum_prometa_od || f.datum_prometa_do);
-    const meta = [
-      ["Broj:", f.broj],
-      ["Datum izdavanja:", date(f.datum_izdavanja)],
-      ["Mesto izdavanja:", f.mesto_izdavanja],
-      ["Datum prometa:", promet],
-      f.storno_za ? ["Storno fakture:", f.storno_za] : null,
-    ].filter((r) => r && r[1]);
+    const span = (a, b) =>
+      a && b && a !== b ? `${date(a)} – ${date(b)}` : date(a || b);
+    const meta = (
+      isPr
+        ? [
+            ["Broj:", f.broj],
+            ["Datum izdavanja:", date(f.datum_izdavanja)],
+            ["Mesto izdavanja:", f.mesto_izdavanja],
+            ["Važi do:", date(f.vazi_do)],
+            ["Period usluge:", span(f.period_od, f.period_do)],
+          ]
+        : [
+            ["Broj:", f.broj],
+            ["Datum izdavanja:", date(f.datum_izdavanja)],
+            ["Mesto izdavanja:", f.mesto_izdavanja],
+            ["Datum prometa:", span(f.datum_prometa_od, f.datum_prometa_do)],
+            f.storno_za ? ["Storno fakture:", f.storno_za] : null,
+          ]
+    ).filter((r) => r && r[1]);
     meta.forEach(([k, v], i) => {
       text(395.2756, 84 + i * 15, k, 9.5, false, C.gray, "r");
       text(R, 84 + i * 15, v, 9.5, true, C.dark, "r");
@@ -339,27 +376,62 @@
       ops.push({ t: "line", x1: L, y1: y, x2: R, y2: y, c: C.line, w: 0.6 });
     });
 
-    /* ukupno */
-    if (y + 12 + 34 > LIMIT) {
+    /* ukupno; na konačnoj fakturi pun iznos, pa avansi, pa ono što je ostalo za uplatu */
+    const av = avansiOf(f);
+    const rows = av.length ? av.length + 1 : 0;
+    if (y + 12 + rows * 16 + 34 > LIMIT) {
       newPage();
       y = 28;
     }
+    if (rows) {
+      const lx = R - 140;
+      let ry = y + 26;
+      text(lx, ry, "Ukupno", 9.5, false, C.gray, "r");
+      text(R - 12, ry, money(total) + " RSD", 9.5, true, C.dark, "r");
+      for (const a of av) {
+        ry += 16;
+        text(
+          lx,
+          ry,
+          `Avans uplaćen ${date(a.datum_uplate)} po predračunu ${a.broj}`,
+          9.5,
+          false,
+          C.gray,
+          "r",
+        );
+        text(
+          R - 12,
+          ry,
+          "−" + money(a.iznos) + " RSD",
+          9.5,
+          false,
+          C.dark,
+          "r",
+        );
+      }
+      y = ry + 4;
+    }
+    const rest = total - av.reduce((s, a) => s + a.iznos, 0);
     const bx = R - 300,
       by = y + 12;
     ops.push({ t: "rect", x: bx, y: by, w: 300, h: 34, c: C.card, r: 6 });
     text(
       bx + 12,
       by + 22,
-      f.storno_za ? "IZNOS STORNA" : "UKUPNO ZA UPLATU",
+      f.storno_za
+        ? "IZNOS STORNA"
+        : rows
+          ? "PREOSTALO ZA UPLATU"
+          : "UKUPNO ZA UPLATU",
       10.5,
       true,
       C.dark,
     );
-    text(R - 12, by + 22, money(total) + " RSD", 13, true, C.orange, "r");
+    text(R - 12, by + 22, money(rest) + " RSD", 13, true, C.orange, "r");
     y = by + 34;
 
     /* napomene */
-    const notes = notesOf(f).flatMap((s) => wrap(s, false, 9.5, R - L));
+    const notes = notesOf(f, total).flatMap((s) => wrap(s, false, 9.5, R - L));
     const extra = String(f.napomene || "").trim();
     if (extra) notes.push(...wrap(extra, false, 9.5, R - L));
     let ny = y + 44;
@@ -377,7 +449,7 @@
       text(L, ny, s, 9.5, false, C.gray);
     }
     footer();
-    return { pages, total, size: PAGE };
+    return { pages, total, rest, size: PAGE };
   }
 
   /* ---------- SVG (pregled) ---------- */
@@ -863,6 +935,7 @@
     kpoXlsx,
     xlsx,
     notesOf,
+    avansiOf,
     svg,
     pdf,
     wrap,
