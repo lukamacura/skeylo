@@ -61,8 +61,23 @@ const TOWNS = ["Novi Sad", "Petrovaradin", "Futog", "Kać"];
 const CODE = "NETOTAJNA12";
 export const SITE_URL = "vaš-sajt.rs/katalog";
 
-export default function CatalogDemo() {
-  const [screen, setScreen] = useState(0);
+/* The offers show the demo as it was pitched (2% with the code, sample
+   stores); the onboarding passes the agreed 5%, its own stores, and listens
+   to the screen so the steps beside the phone can follow it. */
+export default function CatalogDemo({
+  extra: extraPct = 2,
+  stores = STORES,
+  onScreen,
+}: {
+  extra?: number;
+  stores?: [string, string][];
+  onScreen?: (screen: number) => void;
+} = {}) {
+  const [screen, setScreenState] = useState(0);
+  const setScreen = (n: number) => {
+    setScreenState(n);
+    onScreen?.(n);
+  };
   const [store, setStore] = useState(0);
   const [sel, setSel] = useState<Set<number>>(() => new Set());
   /* A distance is only known when the location was shared. */
@@ -76,8 +91,8 @@ export default function CatalogDemo() {
       t += PRODUCTS[i].now;
       sv += PRODUCTS[i].was - PRODUCTS[i].now;
     });
-    return { t, sv, n: sel.size, extra: t * 0.02 };
-  }, [sel]);
+    return { t, sv, n: sel.size, extra: (t * extraPct) / 100 };
+  }, [sel, extraPct]);
 
   const toggle = (i: number) =>
     setSel((prev) => {
@@ -130,8 +145,8 @@ export default function CatalogDemo() {
         </Scr>
         <Scr on={screen === 3} dir={screen > 3 ? -1 : 1}>
           <CatalogScreen
-            store={store}
-            near={located ? STORES[store][1] : "u tvom kraju"}
+            storeName={stores[store][0]}
+            near={located ? stores[store][1] : "u tvom kraju"}
             sel={sel}
             totals={totals}
             onToggle={toggle}
@@ -140,7 +155,8 @@ export default function CatalogDemo() {
         </Scr>
         <Scr on={screen === 4} dir={1}>
           <TicketScreen
-            store={store}
+            storeName={stores[store][0]}
+            extraPct={extraPct}
             totals={totals}
             joined={joined}
             onJoin={() => setJoined(true)}
@@ -567,14 +583,14 @@ function Bump({
 }
 
 function CatalogScreen({
-  store,
+  storeName,
   near,
   sel,
   totals,
   onToggle,
   onCode,
 }: {
-  store: number;
+  storeName: string;
   near: string;
   sel: Set<number>;
   totals: { t: number; sv: number; n: number };
@@ -595,7 +611,7 @@ function CatalogScreen({
           <Pin size={18} />
         </span>
         <div>
-          <b className="block text-[14px] leading-[1.2]">{STORES[store][0]}</b>
+          <b className="block text-[14px] leading-[1.2]">{storeName}</b>
           <small className="text-[11px]" style={{ color: "#BDBDBD" }}>
             {near} · otvoreno do 21h
           </small>
@@ -662,13 +678,15 @@ const CONFETTI = Array.from({ length: 34 }, (_, k) => ({
 }));
 
 function TicketScreen({
-  store,
+  storeName,
+  extraPct,
   totals,
   joined,
   onJoin,
   onRestart,
 }: {
-  store: number;
+  storeName: string;
+  extraPct: number;
   totals: { t: number; sv: number; n: number; extra: number };
   joined: boolean;
   onJoin: () => void;
@@ -730,11 +748,14 @@ function TicketScreen({
           className="pb-3.5 text-[14px]"
           style={{ borderBottom: "2px dashed #E4E2DC" }}
         >
-          Pokaži ga na kasi i dobijaš još 2% popusta.
+          Pokaži ga na kasi i dobijaš još {extraPct}% popusta.
         </p>
         <div className="mt-1.5 text-left text-[14px]">
           <Row l="Ušteda na akcijama" v={`${fmt(totals.sv)} din`} />
-          <Row l="Dodatnih 2% sa kodom" v={`${fmt(totals.extra)} din`} />
+          <Row
+            l={`Dodatnih ${extraPct}% sa kodom`}
+            v={`${fmt(totals.extra)} din`}
+          />
           <div className="flex justify-between py-2 font-extrabold">
             <span>Ukupno štediš</span>
             <b className="text-[19px]" style={{ color: RED }}>
@@ -743,7 +764,7 @@ function TicketScreen({
           </div>
         </div>
         <p className="mt-1 text-[12px]" style={{ color: MUTED }}>
-          Tvoj najbliži Neto: {STORES[store][0]}
+          Tvoj najbliži Neto: {storeName}
         </p>
       </div>
       <DBtn

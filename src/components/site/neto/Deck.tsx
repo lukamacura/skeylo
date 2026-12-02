@@ -10,8 +10,13 @@ import {
   useMotionValue,
   useTransform,
 } from "framer-motion";
-import { ArrowLeft, ArrowRight, CalendarCheck } from "lucide-react";
-import Gate from "./Gate";
+import {
+  ArrowLeft,
+  ArrowRight,
+  CalendarCheck,
+  NotebookPen,
+} from "lucide-react";
+import Gate, { type GateCopy } from "./Gate";
 import {
   CONTACT,
   DISPLAY,
@@ -31,7 +36,60 @@ export type DeckSlide = {
      fetches them while the slide before is on screen, so a photo is there
      the moment its slide opens instead of loading in mid-animation. */
   preload?: { src: string; sizes: string }[];
+  /* Speaker notes, one point per line. A deck with notes opens them in a
+     window of their own (N, or the bar's notes button) that follows the
+     slides, so a shared screen never shows them. */
+  notes?: string;
 };
+
+/* The notes window: plain DOM, written from here, so it needs no route of
+   its own. Arrow keys in it turn the deck's slides. */
+type NotesWindow = Window & { __deckNav?: (delta: number) => void };
+
+const NOTES_CSS = `
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #111; color: #eee; font: 18px/1.5 Rubik, system-ui, sans-serif; }
+  main { padding: 28px 32px 40px; }
+  .pos { margin: 0; font: 600 12px/1.4 ui-monospace, monospace; letter-spacing: .14em; text-transform: uppercase; color: #FF4B42; }
+  h1 { margin: 6px 0 18px; font-size: 28px; line-height: 1.15; font-style: italic; font-weight: 800; color: #fff; }
+  ul { margin: 0; padding-left: 1.1em; }
+  li { margin: 0 0 12px; }
+  li::marker { color: #FF4B42; }
+  .empty { color: #777; }
+  .next { margin: 26px 0 0; padding-top: 14px; border-top: 1px solid #2a2a2a; color: #9a9a9a; font-size: 15px; }
+  .keys { margin: 8px 0 0; color: #666; font: 12px/1.4 ui-monospace, monospace; }
+`;
+
+function paintNotes(w: NotesWindow, slides: DeckSlide[], i: number) {
+  const d = w.document;
+  if (!d.getElementById("deck-notes")) {
+    d.title = "Beleške za govornika";
+    const style = d.createElement("style");
+    style.textContent = NOTES_CSS;
+    d.head.appendChild(style);
+    d.body.innerHTML =
+      '<main id="deck-notes"><p class="pos"></p><h1></h1><ul></ul><p class="next"></p><p class="keys">← → listanje slajdova</p></main>';
+  }
+  const s = slides[i];
+  const next = slides[i + 1];
+  d.querySelector(".pos")!.textContent =
+    `${String(i + 1).padStart(2, "0")} / ${slides.length}`;
+  d.querySelector("h1")!.textContent = s.label;
+  const list = d.querySelector("ul")!;
+  list.replaceChildren(
+    ...(s.notes ? s.notes.split("\n").filter(Boolean) : ["Bez beležaka."]).map(
+      (line) => {
+        const li = d.createElement("li");
+        li.textContent = line;
+        if (!s.notes) li.className = "empty";
+        return li;
+      },
+    ),
+  );
+  d.querySelector(".next")!.textContent = next
+    ? `Sledeće: ${next.label}`
+    : "Poslednji slajd";
+}
 
 /* One slide on screen at a time, sliding in from the side you are heading
    towards. The stage owns its scrollbar, so a tall slide scrolls inside the
@@ -78,6 +136,7 @@ export default function Deck({
   storageKey,
   contact = CONTACT,
   eyebrows = true,
+  gate,
 }: {
   fontClass?: string;
   slides: DeckSlide[];
@@ -86,10 +145,15 @@ export default function Deck({
   /* The small "02 / 17 · label" line on top of each slide. The bar at the
      bottom says the same, so a deck can leave it out. */
   eyebrows?: boolean;
+  /* The gate's own title, note and password, if not the offer's. */
+  gate?: GateCopy;
 }) {
   const [open, setOpen] = useState<boolean | null>(null);
   const [index, setIndex] = useState(0);
   const [dir, setDir] = useState(1);
+  const [notesTick, setNotesTick] = useState(0);
+  const notesWin = useRef<NotesWindow | null>(null);
+  const hasNotes = slides.some((s) => s.notes);
   const stage = useRef<HTMLDivElement>(null);
   const stageBox = useRef<HTMLDivElement>(null);
 
@@ -133,6 +197,52 @@ export default function Deck({
     },
     [slides.length],
   );
+
+  const go = useCallback(
+    (id: string) => {
+      const i = slides.findIndex((s) => s.id === id);
+      if (i >= 0) goTo(i);
+    },
+    [slides, goTo],
+  );
+
+  const openNotes = useCallback(() => {
+    const w = window.open(
+      "",
+      "deck-notes",
+      "popup,width=560,height=760",
+    ) as NotesWindow | null;
+    if (!w) return;
+    notesWin.current = w;
+    if (!w.__deckNav) {
+      w.addEventListener("keydown", (e) => {
+        const delta =
+          e.key === "ArrowRight" || e.key === "PageDown" || e.key === " "
+            ? 1
+            : e.key === "ArrowLeft" || e.key === "PageUp"
+              ? -1
+              : 0;
+        if (!delta) return;
+        e.preventDefault();
+        w.__deckNav?.(delta);
+      });
+    }
+    w.__deckNav = (delta) =>
+      setIndex((prev) => {
+        const next = Math.max(0, Math.min(prev + delta, slides.length - 1));
+        if (next !== prev) setDir(next > prev ? 1 : -1);
+        return next;
+      });
+    w.focus();
+    setNotesTick((t) => t + 1);
+  }, [slides.length]);
+
+  /* The notes follow the slide on screen. */
+  useEffect(() => {
+    const w = notesWin.current;
+    if (!w || w.closed || !notesTick) return;
+    paintNotes(w, slides, index);
+  }, [slides, index, notesTick]);
 
   const onSwipeDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.pointerType === "mouse") return;
@@ -242,11 +352,19 @@ export default function Deck({
       } else if (e.key === "End") {
         e.preventDefault();
         goTo(slides.length - 1);
+      } else if (
+        (e.key === "n" || e.key === "N") &&
+        hasNotes &&
+        !e.metaKey &&
+        !e.ctrlKey
+      ) {
+        e.preventDefault();
+        openNotes();
       }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, index, goTo, nudge, slides.length]);
+  }, [open, index, goTo, nudge, slides.length, hasNotes, openNotes]);
 
   if (open === null)
     return <div className={`fixed inset-0 z-[200] bg-black ${fontClass}`} />;
@@ -258,7 +376,7 @@ export default function Deck({
           lang="sr-Latn"
           className={`fixed inset-0 z-[200] overflow-y-auto bg-black ${fontClass}`}
         >
-          <Gate onUnlock={unlock} />
+          <Gate onUnlock={unlock} {...gate} />
         </div>
       </MotionConfig>
     );
@@ -372,6 +490,7 @@ export default function Deck({
                     total: slides.length,
                     label: current.label,
                     eyebrow: eyebrows,
+                    go,
                   }}
                 >
                   <Current />
@@ -430,6 +549,17 @@ export default function Deck({
                   {current.label}
                 </p>
               </div>
+            )}
+
+            {hasNotes && (
+              <button
+                onClick={openNotes}
+                aria-label="Beleške za govornika (N)"
+                title="Beleške za govornika (N)"
+                className="hidden shrink-0 items-center rounded-md p-2 text-[#8A8A8A] transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E2231A] lg:inline-flex"
+              >
+                <NotebookPen size={16} />
+              </button>
             )}
 
             <button

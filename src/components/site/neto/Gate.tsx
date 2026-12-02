@@ -8,13 +8,22 @@ import { NetoLogo } from "./visuals";
 
 export const PASS = "netostrategija123";
 
-export default function Gate({ onUnlock }: { onUnlock: () => void }) {
+/* What the gate says, and the word that opens it. /neto and /neto/redizajn
+   use the defaults; the onboarding has its own. */
+export type GateCopy = { title?: string; note?: string; pass?: string };
+
+export default function Gate({
+  onUnlock,
+  title = "Ponuda za Neto diskonte.",
+  note = "Pripremljeno za Bojana i Jovanu. Unesite lozinku koju ste dobili.",
+  pass = PASS,
+}: { onUnlock: () => void } & GateCopy) {
   const [value, setValue] = useState("");
   const [wrong, setWrong] = useState(0);
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    if (value.trim().toLowerCase() === PASS) {
+    if (value.trim().toLowerCase() === pass) {
       onUnlock();
       return;
     }
@@ -53,10 +62,10 @@ export default function Gate({ onUnlock }: { onUnlock: () => void }) {
           </p>
         </div>
         <h1 className="mt-3 text-[clamp(1.6rem,6vw,2.2rem)] font-extrabold italic leading-tight">
-          Ponuda za Neto diskonte.
+          {title}
         </h1>
         <p className="mt-2 text-[15px]" style={{ color: "#B5B5B5" }}>
-          Pripremljeno za Bojana i Jovanu. Unesite lozinku koju ste dobili.
+          {note}
         </p>
 
         <form onSubmit={submit} className="mt-6 flex flex-col gap-3">

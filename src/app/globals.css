@@ -240,6 +240,21 @@ html {
   }
 }
 
+/* Neto onboarding: a dashed line that flows (a live connection). */
+.neto-onb-dash {
+  animation: neto-onb-dash 0.9s linear infinite;
+}
+@keyframes neto-onb-dash {
+  to {
+    stroke-dashoffset: -10;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .neto-onb-dash {
+    animation: none;
+  }
+}
+
 @keyframes hero-breathe {
   from {
     transform: translate3d(-50%, 0, 0) scale(1);

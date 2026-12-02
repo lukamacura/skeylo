@@ -159,7 +159,10 @@ export const SlidePositionContext = createContext<{
   label: string;
   /* Off when the deck's bar already says where you are. */
   eyebrow?: boolean;
+  /* Jumps to the slide with this id (an agenda, a month overview). */
+  go?: (id: string) => void;
 }>({ index: 0, total: 0, label: "" });
+export const useDeckGo = () => useContext(SlidePositionContext).go;
 
 /* A slide never scrolls: if its content is taller than the stage, the
    whole column is zoomed out until it fits. Slides are laid out to fit a
