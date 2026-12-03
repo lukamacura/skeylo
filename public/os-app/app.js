@@ -48,23 +48,13 @@
     "Decembar",
   ];
   const COLORS = ["#4fbfa8", "#6c9cff", "#a98bff", "#e0679a", "#d9c35a"];
-  const STATUSES = [
-    { id: "write", name: "To Write", c: "#a39a90" },
-    { id: "schedule", name: "To Schedule", c: "#e0679a" },
-    { id: "record", name: "To Record", c: "#5b9cf0" },
-    { id: "edit", name: "To Edit", c: "#e3b341" },
-    { id: "upload", name: "To Meta Upload", c: "#a98bff" },
-    { id: "uploaded", name: "Meta Uploaded", c: "#4fbf7f" },
-  ];
-  const FORMATS = [
-    ["Sales Video", "#d08a55"],
-    ["Skit", "#4fbf7f"],
-    ["Static Image", "#4fb5bf"],
-    ["Carousel", "#5b9cf0"],
-    ["Montage", "#8a8ff0"],
-    ["Short Movie", "#e0675b"],
-    ["POV", "#e0679a"],
-  ];
+  /* faze i formati skripte: src/lib/os-schema.ts preko /os/env.js (isti izvor čitaju CRM i MCP) */
+  const STATUSES = window.OS_SCHEMA.statuses.map((s) => ({
+    id: s.id,
+    name: s.name,
+    c: s.color,
+  }));
+  const FORMATS = window.OS_SCHEMA.formats.map((f) => [f.name, f.color]);
   const GREY = "#8a8580",
     GREY_RGB = "138, 133, 128",
     CREAM = "#f4ebdc";
@@ -1637,7 +1627,7 @@
   }
 
   /* ---------------- money helpers ---------------- */
-  const RATE = 117.2; // EUR -> RSD, fiksni kurs za sabiranje
+  const RATE = window.OS_SCHEMA.eurToRsd; // EUR -> RSD, fiksni kurs za sabiranje (os-schema.ts)
   const MEMBERS = [
     { id: "nina", m: "#ff7eb6" },
     { id: "luka", m: "#5b9cf0" },

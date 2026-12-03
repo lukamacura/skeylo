@@ -2430,7 +2430,11 @@ window.SKNotes = function (X) {
   const homeOf = (sp) => (sp ? "mg-" + sp : "general");
   const byUpd = (a, b) =>
     (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0);
-  const who = (id) => X.TEAM.find((u) => u.id === id);
+  /* updatedBy je slug, a kad stranicu menja Claude (MCP) „Ime (Claude)“ */
+  const who = (id) => {
+    const m = /^(.+) \(Claude\)$/.exec(String(id || ""));
+    return X.TEAM.find((u) => (m ? u.name === m[1] : u.id === id));
+  };
   function rel(ts) {
     const d = Date.now() - ts;
     if (d < 60e3) return "upravo";

@@ -1326,15 +1326,12 @@ const RP = (function () {
     2.2,
   );
 
-  /* faze skripte: iste kao u OS-u, ovde jasnim rečima za klijenta */
-  const STAGES = [
-    { id: "write", n: "Pisanje" },
-    { id: "schedule", n: "Zakazivanje" },
-    { id: "record", n: "Snimanje" },
-    { id: "edit", n: "Montaža" },
-    { id: "upload", n: "Za objavu" },
-    { id: "uploaded", n: "Objavljeno" },
-  ];
+  /* faze skripte: iste kao u OS-u (src/lib/os-schema.ts preko /os/env.js), ovde jasnim rečima za klijenta */
+  const STAGES = window.OS_SCHEMA.statuses.map((s) => ({
+    id: s.id,
+    n: s.client,
+  }));
+  const LAST = STAGES.length - 1; // poslednja faza (objavljeno)
   const stageIx = (s) => {
     const i = STAGES.findIndex((x) => x.id === (s.status || "write"));
     return i < 0 ? 0 : i;
@@ -3922,21 +3919,21 @@ p{line-height:1.65;margin:0}
   /* =========================================================
      CREATIVE INSPECTION
      ========================================================= */
-  /* laserska šina sa 6 faza: popunjena do trenutne faze */
+  /* laserska šina sa svim fazama: popunjena do trenutne faze */
   function trackHTML(ix, from, anim, delay, big) {
-    const to = ix / 5,
+    const to = ix / LAST,
       dur = anim ? Math.max(0.4, (to - from) * 1.6) : 0;
     const nodes = STAGES.map((st, k) => {
-      const p = k / 5,
+      const p = k / LAST,
         state = k < ix ? "d" : k === ix ? "c" : "";
       const ig = anim && p >= from - 1e-6 && p <= to + 1e-6,
         nd = ig ? delay + (to > from ? (p - from) / (to - from) : 1) * dur : 0;
-      return `<i class="tn${state ? " " + state : ""}" style="--x:${p}${ig ? `;--nd:${nd.toFixed(2)}s;--rd:${(nd + 0.5).toFixed(2)}s` : ""}"${ig ? " data-ig" : ""}>${k === ix && ix === 5 ? I_CHECK : ""}</i>`;
+      return `<i class="tn${state ? " " + state : ""}" style="--x:${p}${ig ? `;--nd:${nd.toFixed(2)}s;--rd:${(nd + 0.5).toFixed(2)}s` : ""}"${ig ? " data-ig" : ""}>${k === ix && ix === LAST ? I_CHECK : ""}</i>`;
     }).join("");
     const labels = big
-      ? `<span class="tls" aria-hidden="true">${STAGES.map((st, k) => `<span class="tl${k < ix ? " d" : k === ix ? " c" : ""}" style="--x:${k / 5};--k:${k}">${st.n}</span>`).join("")}</span>`
+      ? `<span class="tls" aria-hidden="true">${STAGES.map((st, k) => `<span class="tl${k < ix ? " d" : k === ix ? " c" : ""}" style="--x:${k / LAST};--k:${k}">${st.n}</span>`).join("")}</span>`
       : "";
-    return `<span class="trk${big ? " big" : ""}${anim ? " anim" : ""}${ix === 5 ? " fin" : ""}" style="--from:${from.toFixed(3)};--to:${to.toFixed(3)};--td:${delay.toFixed(2)}s;--dur:${dur.toFixed(2)}s" role="img" aria-label="Faza: ${STAGES[ix].n}">
+    return `<span class="trk${big ? " big" : ""}${anim ? " anim" : ""}${ix === LAST ? " fin" : ""}" style="--from:${from.toFixed(3)};--to:${to.toFixed(3)};--td:${delay.toFixed(2)}s;--dur:${dur.toFixed(2)}s" role="img" aria-label="Faza: ${STAGES[ix].n}">
       <span class="tlab">${STAGES[ix].n}</span>
       <span class="tk" aria-hidden="true"><i class="tb"></i><i class="tf"></i>${nodes}<i class="th"></i></span>${labels}
     </span>`;
@@ -3947,8 +3944,8 @@ p{line-height:1.65;margin:0}
     return mode === "enter" || mode === "swap"
       ? 0
       : p != null && p !== ix
-        ? p / 5
-        : ix / 5;
+        ? p / LAST
+        : ix / LAST;
   };
 
   /* lista skripti jednog perioda: po fazama, kao u OS-u */
@@ -3974,9 +3971,9 @@ p{line-height:1.65;margin:0}
     const ix = stageIx(s),
       from = fromOf(s, mode),
       en = mode === "enter" || mode === "swap",
-      anim = en || Math.abs(from - ix / 5) > 1e-6;
+      anim = en || Math.abs(from - ix / LAST) > 1e-6;
     const cm = (ST.byS.get(s.id) || []).filter((c) => !c.resolved).length;
-    return `<li class="sli" style="--i:${i}"><button class="sitem${ix === 5 ? " done" : ""}" type="button" data-sid="${esc(s.id)}">
+    return `<li class="sli" style="--i:${i}"><button class="sitem${ix === LAST ? " done" : ""}" type="button" data-sid="${esc(s.id)}">
       <span class="sidx" aria-hidden="true">${pad(i + 1)}</span>
       <span class="stitle">${titleWithIcon(s.title || "Skripta", cm ? `<i class="scm" aria-label="Ima komentar">${I_MSG}</i>` : "")}</span>
       <span class="sstage">${trackHTML(ix, from, anim, en ? 0.3 + Math.min(i, 8) * 0.064 : 0.05, false)}</span>
@@ -4004,7 +4001,7 @@ p{line-height:1.65;margin:0}
     const en = mode === "enter" || mode === "swap",
       ix = stageIx(s),
       from = fromOf(s, mode),
-      anim = en || Math.abs(from - ix / 5) > 1e-6;
+      anim = en || Math.abs(from - ix / LAST) > 1e-6;
     (ST.byS.get(s.id) || []).forEach((c) => {
       if (c.resolved) ST.resSeen.add(c.id);
     });
@@ -4051,7 +4048,7 @@ p{line-height:1.65;margin:0}
     if (p !== ix) {
       v.querySelector(".spipe").innerHTML = trackHTML(
         ix,
-        p != null ? p / 5 : ix / 5,
+        p != null ? p / LAST : ix / LAST,
         p != null,
         0.05,
         true,
