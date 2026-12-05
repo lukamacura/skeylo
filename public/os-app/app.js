@@ -7522,6 +7522,34 @@
       return bs[k];
     });
   }
+  /* naziv entiteta: "Naziv skripte · Lokacija"; ako ga ista skripta već ima, dobija broj */
+  const autoBase = (s, loc) =>
+    [
+      String((s && s.title) || "").trim() || "Bez naziva",
+      String(loc || "").trim(),
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  function entAutoName(s, loc, exId) {
+    const base = autoBase(s, loc),
+      taken = new Set(
+        S.entities
+          .filter((e) => e.scriptId === (s && s.id) && e.id !== exId)
+          .map((e) => e.name),
+      );
+    if (!taken.has(base)) return base;
+    let i = 2;
+    while (taken.has(`${base} ${i}`)) i++;
+    return `${base} ${i}`;
+  }
+  function isAutoName(e, s) {
+    const base = autoBase(s, e.location),
+      nm = e.name || "";
+    return (
+      nm === base ||
+      (nm.startsWith(base + " ") && /^\d+$/.test(nm.slice(base.length + 1)))
+    );
+  }
   function entAvs(ids, n = 4) {
     return `<span class="ckavs">${(ids || [])
       .slice(0, n)
@@ -8124,12 +8152,11 @@
     const b = $("#enext");
     b.disabled = true;
     b.textContent = "Čuvam…";
-    const n = entsOf(EW.s.id).length;
     const data = {
       scriptId: EW.s.id,
       clientId: EW.s.clientId,
       monthId: EW.s.monthId,
-      name: `Entitet ${n + 1}`,
+      name: entAutoName(EW.s, EW.location),
       color: ECOL[S.entities.length % ECOL.length],
       blocks: EW.blocks,
       blockTexts: EW.texts,
@@ -8294,6 +8321,16 @@
       date,
       start: date ? $("#enTime").value || "" : "",
     };
+    /* naziv koji je i dalje automatski (skripta · lokacija) prati novu lokaciju */
+    const sc = old && S.scripts.find((x) => x.id === old.scriptId);
+    if (
+      old &&
+      sc &&
+      patch.location !== (old.location || "") &&
+      patch.name === old.name &&
+      isAutoName(old, sc)
+    )
+      patch.name = entAutoName(sc, patch.location, id);
     if (old && date && date !== old.date)
       patch.dayOrder = maxDayOrder(date) + 1000;
     if (date && patch.start) {
@@ -8749,7 +8786,7 @@
             .join("");
         rows += `<div class="dv-row${r.shot ? " on" : ""}${dvPop === r.id ? " dv-pop" : ""}" style="--ec:${esc(ec(r))};${A(0.1 + i * 0.05)}" data-dvent="${esc(r.id)}" role="button" tabindex="0">
         ${tm}
-        <div class="dv-main"><b>${esc(r.name || "Entitet")}</b><span class="dv-src">${esc(sc ? sc.title || "Bez naziva" : "Skripta obrisana")}${cl ? " · " + esc(cl.name) : ""}</span>${first ? `<span class="dv-q">${esc(first)}</span>` : ""}${mods || r.location ? `<div class="dv-meta">${mods}${r.location ? `<span class="dv-loc">${ICK.pin}${esc(r.location)}</span>` : ""}</div>` : ""}</div>
+        <div class="dv-main"><b>${esc(r.name || "Entitet")}</b><span class="dv-src">${esc([sc ? ((r.name || "").startsWith((sc.title || "").trim()) && (sc.title || "").trim() ? "" : sc.title || "Bez naziva") : "Skripta obrisana", cl ? cl.name : ""].filter(Boolean).join(" · "))}</span>${first ? `<span class="dv-q">${esc(first)}</span>` : ""}${mods || r.location ? `<div class="dv-meta">${mods}${r.location ? `<span class="dv-loc">${ICK.pin}${esc(r.location)}</span>` : ""}</div>` : ""}</div>
         <button type="button" class="dv-ck" data-shot="${esc(r.id)}" aria-pressed="${!!r.shot}" aria-label="Snimljeno: ${esc(r.name || "Entitet")}">${ICK.ok}</button>
       </div>`;
         return;

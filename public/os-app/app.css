@@ -14310,6 +14310,14 @@ html.fcv-open {
   box-shadow: 0 0 6px var(--shot);
 }
 
+/* builder: naziv entiteta (skripta · lokacija) je duži od "Entitet 1" */
+.bblk .tag {
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* builder: blokovi snimljenih entiteta */
 .bblk.shot {
   background: color-mix(in srgb, var(--shot) 10%, var(--surface));
