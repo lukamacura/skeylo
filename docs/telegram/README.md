@@ -23,6 +23,7 @@ Jedna Telegram grupa ("Skeylo tim") u kojoj sva četvorica vide šta se dešava 
 | `skeylo-telegram.sql` | sve u bazi (već pušteno na Supabase, migracije `tg_telegram_notifications` + `tg_brief_header`) |
 | `n8n-1-posalji.json`  | workflow: baza → Telegram                                                                       |
 | `n8n-2-dugmici.json`  | workflow: ✅/⏰ dugmići i komande → baza                                                        |
+| `skeylo-crm-ils.sql`  | `segment` u svakoj poruci + ILS CRM poruke (nova kreativa, nova verzija, nov izveštaj)          |
 
 ## Šta stiže u grupu
 
@@ -38,6 +39,85 @@ Jedna Telegram grupa ("Skeylo tim") u kojoj sva četvorica vide šta se dešava 
 | Ponedeljak 09:00 | 📊 nedeljni pregled: završeno po osobi, otvoreno, leadovi, neplaćeno, fakturisano u mesecu                                              |
 
 Od 22h do 8h poruke stižu bez zvuka.
+
+## ILS CRM → Telegram (segment)
+
+Isti webhook nosi i poruke iz CRM-a Infinity Laser-a. Svaki POST ima polje **`segment`**:
+
+| `segment` | `kind`                    | Šta                                                                                                   |
+| --------- | ------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `skeylo`  | task, lead, web, brief, … | sve iz tabele iznad (Skeylo grupa)                                                                    |
+| `ils`     | `crm_creative`            | 🎬/🖼️ nov video, slika ili karusel u CRM-u, ili nova verzija; više odjednom = jedna poruka po periodu |
+| `ils`     | `crm_report`              | 📊 nov izveštaj (Loom i/ili pisani), link vodi pravo na njega u CRM-u                                 |
+
+```json
+{
+  "id": 211,
+  "kind": "crm_creative",
+  "segment": "ils",
+  "chat_id": -5324949328,
+  "text": "🎬 <b>Novi video u CRM-u</b>…",
+  "task_id": "",
+  "silent": false
+}
+```
+
+- n8n: posle Webhook-a **If** `{{ $json.body.segment }}` is equal to `ils` → Telegram node sa ILS chat ID-jem; false → postojeći tok (chat = `{{ $json.body.chat_id }}`).
+- `chat_id` je i za `ils` Skeylo grupa, da poruka ne propadne dok If ne postoji. ILS chat ID se upisuje u n8n, ne u bazu.
+- Kreative: trigger `creatives_tg` (`tg.on_creative`) šalje odmah posle uploada ili nove verzije. Ako je za istog klijenta poruka o kreativama otišla u poslednja 3 min, kreativa ostaje za `tg.scan_crm()` (u `tg.tick`, posle 2 min mira), koji ostatak serije šalje kao jednu poruku. Izveštaje šalje samo `tg.scan_crm()`, 2–7 min posle objave. Već postojeće kreative i izveštaji su označeni kao viđeni (`tg.seen`, ključevi `crm:cr:{id}:v{n}`, `crm:rp:{id}`, ne brišu se posle 90 dana).
+- Koji klijenti: `update tg.cfg set v = 'ils' where k = 'crm_clients';` (lista sa zarezom; segment = id klijenta).
+- SQL: `skeylo-crm-ils.sql` (migracije `tg_crm_ils_segment`, `tg_crm_ils_header_emoji`, `tg_scripts_done`, `tg_shoot_day`, `tg_shoot_day_future`, `tg_creative_now`).
+
+### Snimajući dan („Završi organizaciju“)
+
+- Trigger `days_tg` na `os.docs` (col `days`, id = `YYYY-MM-DD`): kad `orgDone` pređe u `true` → `kind: "crm_shoot"`, segment = klijent, po jedna poruka za svakog klijenta iz `crm_clients` koji tog dana ima entitete.
+- Link vodi na `/crm#organisation.{id rasporeda}` (ako raspored još ne postoji, na `/crm#organisation`).
+- Glagol: `tg.cfg female = 'nina'` → „zakazala“, ostali „zakazao“.
+- CRM klijenta prikazuje dan iz `schedules`, a OS ih sam sinhronizuje iz entiteta 1,5 s posle svake izmene u planeru, **i pre** „Završi organizaciju“. Dugme menja samo Skeylo kalendar u OS-u i šalje poruku.
+
+### Dugme „Pošalji poruku timu“ (Content Manager)
+
+- U OS-u → Content Manager perioda, pored „Nova skripta“; vidi se samo za ILS.
+- Klik → toast „Šaljem poruku timu…“ sa **Poništi** (5 s) → RPC `os.tg_scripts_done(p_month)` → `segment: "ils"`, `kind: "crm_scripts"`.
+- Sme samo član tima (`os.my_slug()`); isti period najviše jednom u minuti (dupli klik).
+- Ime u poruci: `update tg.cfg set v = 'Filip' where k = 'scripts_by';`
+
+```
+🚨📣 PAŽNJA, ILS TIM! 📣🚨
+
+👋 Pozdrav ljudi, Filip je završio pisanje skripti! ✍️✅
+
+📝 Decembar · 32 skripte
+👉 Otvori skripte u CRM-u
+```
+
+## Svi slučajevi kad stiže Telegram poruka
+
+**Skeylo grupa (`segment: "skeylo"`)**
+
+- 📌 Novi task dodeljen nekom drugom (ne kad dodeliš sebi) — odmah
+- 📅 Novi event sa nekim od tima — odmah
+- ➕ Neko je dodat na postojeći task ili event — odmah
+- 🧲 Nov lead u OS-u, 🤝 sastanak, 💬 pregovori, 🎉 zatvoren deal, ✖️ odbijen lead — odmah
+- 🌐 Nov upit sa sajta (kviz, kalkulator) — odmah
+- 🗓️ Zakazan sastanak preko www.skeylo.com/sastanak — odmah
+- 💬 Komentar klijenta na skriptu u CRM-u — 2–7 min, skupljeno po skripti
+- 🎬 Komentar klijenta na kreativu u CRM-u — 2–7 min, skupljeno po kreativi
+- ⏰ Event počinje za ≤ 60 min (i sastanak sa sajta)
+- ☀️ Jutarnji pregled pon–pet u 08:00: rokovi po osobi, 🔴 kašnjenja, eventi, follow-up leadova, fakture van roka
+- 📊 Nedeljni pregled ponedeljkom u 09:00: završeno, otvoreno, leadovi, neplaćeno, fakturisano
+
+**ILS grupa (`segment: "ils"`)**
+
+- 🎬 Nov video u Final Creatives — odmah posle uploada
+- 🖼️ Nova slika ili karusel u Final Creatives — odmah
+- 🔁 Nova verzija postojeće kreative — odmah
+- 🎬 Više kreativa zaredom → prva odmah, ostale (u roku od 3 min od te poruke) zajedno u jednoj poruci 2–7 min posle poslednjeg uploada
+- 📊 Nov izveštaj (Loom i/ili pisani) — 2–7 min
+- 🚨 „Pozdrav ljudi, Filip je završio pisanje skripti“ — kad neko klikne dugme u Content Manageru
+- 🎬 „Pozdrav ljudi, Nina je zakazala novi snimajući dan“ + datum, vreme, broj scena, link na raspored u CRM-u — odmah kad Nina klikne **Završi organizaciju** (samo prvi put; „Završi izmene“ ne šalje), i samo ako tog dana ima ILS scena
+
+Od 22h do 8h sve stiže bez zvuka. Ne stiže ništa za: završen task, izmenu teksta skripte, brisanje, komentar tima (samo klijenta).
 
 ## Podešavanje (jednom)
 

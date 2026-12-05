@@ -461,7 +461,10 @@
   </header>
   <div class="phead">
     <div class="cm-id" id="cmId"></div>
-    <button class="pill solid" id="newScript"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>Nova skripta</button>
+    <div class="tl-actions">
+      <button class="pill" id="cmTg" type="button" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/></svg>Pošalji poruku timu</button>
+      <button class="pill solid" id="newScript"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>Nova skripta</button>
+    </div>
   </div>
   <div id="sboard" class="board"></div>
 </div>
@@ -530,6 +533,7 @@
 
 <!-- DAY PLANNER -->
 <div class="dayp" id="dayp" hidden role="dialog" aria-modal="true" aria-label="Plan dana"><div class="dpp" id="dpp"></div></div>
+<div class="dvs" id="dvs" hidden role="dialog" aria-modal="true" aria-label="Skripta"><div class="dvs-in" id="dvsIn"></div></div>
 
 <!-- PROMENA OSOBE -->
 <div class="swp" id="swp" hidden role="menu" aria-label="Promeni osobu"></div>

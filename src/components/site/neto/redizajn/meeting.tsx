@@ -159,13 +159,28 @@ const link = (t: Termin) => {
   );
 };
 
-/* A tear-off calendar page per slot. */
-function Sheet({ t, i }: { t: Termin; i: number }) {
+/* "ponedeljak, 7. decembar u 12:00", for a message that names the slot. */
+export function terminWords(t: Termin) {
+  const [, m, d] = ymd(t.day);
+  return `${DAYS[weekday(t.day)].toLowerCase()}, ${d}. ${MONTHS[m - 1]} u ${t.time}`;
+}
+
+/* A tear-off calendar page per slot. `href` says where picking it goes;
+   by default WhatsApp with the decision meeting's text. */
+export function Sheet({
+  t,
+  i,
+  href = link,
+}: {
+  t: Termin;
+  i: number;
+  href?: (t: Termin) => string;
+}) {
   const active = useSlideActive();
   const [, m, d] = ymd(t.day);
   return (
     <motion.a
-      href={link(t)}
+      href={href(t)}
       target="_blank"
       rel="noopener noreferrer"
       aria-label={`${DAYS[weekday(t.day)]}, ${d}. ${MONTHS[m - 1]} u ${t.time}`}
@@ -204,7 +219,7 @@ function Sheet({ t, i }: { t: Termin; i: number }) {
   );
 }
 
-function SheetBlank() {
+export function SheetBlank() {
   return (
     <span
       aria-hidden

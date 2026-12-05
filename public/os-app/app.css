@@ -13736,3 +13736,943 @@ html.fcv-open {
     animation: none;
   }
 }
+
+/* ---------- snimajući dan: pregled za tim + skripta "snimljeno" (2026-12-05) ----------
+   dv-*  = pregled dana u #dayp (entiteti sa kvačicom, papirić sa rekvizitima)
+   dvs-* = pregled entiteta: velika skripta, zeleno je snimljeno */
+:root {
+  --shot: #4fd18b;
+  --shot-ink: #08240f;
+}
+.dpp.dv {
+  width: min(1100px, 100%);
+}
+.dpp.dv .dph {
+  flex-wrap: nowrap;
+}
+.dpp.dv .dph > div:first-child {
+  min-width: 0;
+}
+.dph .dv-act {
+  flex: none;
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.dph .dv-act .x {
+  margin-left: 0;
+}
+.dv-act .pill svg {
+  width: 17px;
+  height: 17px;
+}
+.dv-sum {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px 28px;
+  padding: 18px 22px;
+  border-radius: 22px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  animation: rowIn 0.45s var(--ease) backwards;
+}
+.dv-range {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-family: var(--f-display);
+  font-weight: 800;
+  font-size: clamp(26px, 4vw, 34px);
+  font-variant-numeric: tabular-nums;
+}
+.dv-range b:last-child {
+  color: var(--muted);
+}
+.dv-range .arr {
+  width: 40px;
+  height: 3px;
+  border-radius: 3px;
+  background: var(--grad);
+}
+.dv-prog {
+  flex: 1;
+  min-width: 200px;
+  display: grid;
+  gap: 8px;
+}
+.dv-prog span {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.dv-prog span b {
+  font-family: var(--f-display);
+  font-size: 22px;
+  color: var(--cream);
+  margin-right: 1px;
+}
+.dv-prog.all span b {
+  color: var(--shot);
+}
+.dv-bar {
+  height: 8px;
+  border-radius: 8px;
+  background: var(--ink);
+  overflow: hidden;
+}
+.dv-bar i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--shot);
+  box-shadow: 0 0 14px -2px var(--shot);
+}
+.dv-bar i.dv-pop {
+  animation: dvBar 0.5s var(--ease);
+}
+@keyframes dvBar {
+  from {
+    width: var(--w0);
+  }
+}
+.dv-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 28px;
+  align-items: start;
+}
+.dv-grid.solo {
+  grid-template-columns: minmax(0, 1fr);
+}
+.dv-list {
+  display: grid;
+  gap: 10px;
+}
+
+/* entitet */
+.dv-row {
+  --ec: var(--orange);
+  position: relative;
+  display: grid;
+  grid-template-columns: 70px minmax(0, 1fr) auto;
+  gap: 14px;
+  align-items: center;
+  padding: 16px 16px 16px 20px;
+  border-radius: 22px;
+  background: color-mix(in srgb, var(--ec) 7%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--ec) 26%, transparent);
+  cursor: pointer;
+  overflow: hidden;
+  transition:
+    border-color 0.25s,
+    background 0.3s,
+    transform 0.25s var(--ease);
+  animation: rowIn 0.45s var(--ease) backwards;
+}
+.dv-row::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 14px;
+  bottom: 14px;
+  width: 4px;
+  border-radius: 0 4px 4px 0;
+  background: var(--ec);
+  transition: background 0.3s;
+}
+@media (hover: hover) and (pointer: fine) {
+  .dv-row:hover {
+    border-color: color-mix(in srgb, var(--ec) 55%, transparent);
+    transform: translateY(-1px);
+  }
+}
+.dv-row:focus-visible {
+  outline: 2px solid var(--ec);
+  outline-offset: 2px;
+}
+.dv-tm {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  font-size: 18px;
+  line-height: 1.2;
+}
+.dv-tm small {
+  display: block;
+  color: var(--muted);
+  font-weight: 500;
+  font-size: 13px;
+}
+.dv-main {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+.dv-main > b {
+  font-family: var(--f-display);
+  font-size: 21px;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+.dv-src {
+  font-size: 14px;
+  color: var(--muted);
+}
+.dv-q {
+  font-size: 15px;
+  color: color-mix(in srgb, var(--cream) 82%, transparent);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dv-q::before {
+  content: "„";
+}
+.dv-q::after {
+  content: "“";
+}
+.dv-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+.dv-mod,
+.dv-loc {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px 3px 3px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.24);
+  font-size: 13px;
+  font-weight: 600;
+}
+.dv-loc {
+  padding-left: 9px;
+}
+.dv-loc svg {
+  width: 13px;
+  height: 13px;
+}
+.dv-mod img,
+.dv-mod i {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  object-fit: cover;
+  object-position: 50% 18%;
+}
+.dv-mod i {
+  display: grid;
+  place-items: center;
+  font-style: normal;
+  font-size: 10px;
+  font-weight: 700;
+  background: var(--surface-2);
+  color: var(--muted);
+}
+
+/* kvačica "snimljeno" */
+.dv-ck {
+  flex: none;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  border: 2px solid color-mix(in srgb, var(--cream) 22%, transparent);
+  color: color-mix(in srgb, var(--cream) 28%, transparent);
+  background: transparent;
+  transition:
+    background 0.25s,
+    border-color 0.25s,
+    color 0.25s,
+    box-shadow 0.3s,
+    transform 0.2s var(--ease);
+}
+.dv-ck svg {
+  width: 24px;
+  height: 24px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .dv-ck:hover {
+    border-color: var(--shot);
+    color: var(--shot);
+  }
+}
+.dv-ck:active {
+  transform: scale(0.9);
+}
+.dv-ck[aria-pressed="true"] {
+  background: var(--shot);
+  border-color: var(--shot);
+  color: var(--shot-ink);
+  box-shadow: 0 8px 26px -8px var(--shot);
+}
+.dv-pop .dv-ck[aria-pressed="true"] {
+  animation: dvCk 0.45s var(--spring);
+}
+.dv-pop .dv-ck[aria-pressed="true"] .okp {
+  stroke-dasharray: 22;
+  animation: dvDraw 0.4s var(--ease) 0.05s backwards;
+}
+@keyframes dvCk {
+  0% {
+    transform: scale(0.78);
+  }
+  60% {
+    transform: scale(1.1);
+  }
+}
+@keyframes dvDraw {
+  from {
+    stroke-dashoffset: 22;
+  }
+}
+.dv-row.on {
+  --ec: var(--shot);
+  background: color-mix(in srgb, var(--shot) 11%, var(--surface));
+  border-color: color-mix(in srgb, var(--shot) 42%, transparent);
+}
+.dv-row.on .dv-main > b {
+  color: color-mix(in srgb, var(--shot) 55%, var(--cream));
+}
+.dv-row.dv-pop::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    100deg,
+    transparent 20%,
+    color-mix(in srgb, var(--shot) 28%, transparent) 50%,
+    transparent 80%
+  );
+  transform: translateX(-100%);
+  animation: dvSweep 0.7s var(--ease) forwards;
+  pointer-events: none;
+}
+.dv-row.dv-pop:not(.on)::after {
+  display: none;
+}
+@keyframes dvSweep {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+/* event, pauza, prevoz: tihe linije između entiteta */
+.dv-ev {
+  display: grid;
+  grid-template-columns: 70px minmax(0, 1fr);
+  gap: 14px;
+  align-items: center;
+  padding: 12px 16px 12px 20px;
+  border-radius: 18px;
+  background: var(--surface);
+  border: 1px dashed color-mix(in srgb, var(--bad, #ff6b5b) 45%, transparent);
+  animation: rowIn 0.45s var(--ease) backwards;
+}
+.dv-ev .dv-main > b {
+  font-size: 17px;
+}
+.dv-gap {
+  display: grid;
+  grid-template-columns: 70px minmax(0, 1fr);
+  gap: 14px;
+  align-items: center;
+  padding: 4px 16px 4px 20px;
+  color: var(--muted);
+  animation: rowIn 0.45s var(--ease) backwards;
+}
+.dv-gap .dv-tm {
+  font-size: 15px;
+  color: var(--muted);
+}
+.dv-gap .dv-tm small {
+  display: none;
+}
+.dv-gap > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.dv-gap > span::after {
+  content: "";
+  flex: 1;
+  height: 0;
+  border-top: 1.5px dashed var(--line);
+}
+.dv-gap svg {
+  width: 17px;
+  height: 17px;
+}
+
+/* papirić sa rekvizitima (isti papir kao Task Board, paper.css) */
+.dv-paper {
+  position: sticky;
+  top: 18px;
+  padding: 30px 22px 22px;
+  border-radius: 3px;
+  color: var(--paper-ink);
+  background: var(--paper-bg);
+  box-shadow: var(--paper-sh);
+  transform: rotate(1.2deg);
+  animation: dvPaper 0.4s var(--ease) backwards;
+}
+@keyframes dvPaper {
+  from {
+    opacity: 0;
+    transform: translateY(12px) rotate(-1deg);
+  }
+}
+.dv-paper h3 {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 0 8px;
+  font-family: var(--f-display);
+  font-weight: 800;
+  font-size: 26px;
+  letter-spacing: -0.02em;
+}
+.dv-paper h3 em {
+  font-style: normal;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--paper-mute);
+}
+.dv-paper ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.dv-paper li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--paper-line);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.dv-paper li:last-child {
+  border-bottom: 0;
+}
+.dv-paper li > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.dv-sq {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  border: 2px solid rgba(42, 31, 23, 0.4);
+  display: grid;
+  place-items: center;
+  color: transparent;
+  transition:
+    background 0.25s,
+    border-color 0.25s,
+    color 0.25s;
+}
+.dv-sq svg {
+  width: 13px;
+  height: 13px;
+}
+.dv-paper li em {
+  flex: none;
+  display: flex;
+  gap: 3px;
+}
+.dv-paper li em i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--ec);
+  box-shadow: 0 0 0 1.5px rgba(42, 31, 23, 0.18);
+}
+.dv-paper li.ok > span {
+  color: var(--paper-mute);
+  text-decoration: line-through;
+  text-decoration-thickness: 2px;
+  text-decoration-color: var(--paper-green);
+}
+.dv-paper li.ok .dv-sq {
+  background: var(--paper-green);
+  border-color: var(--paper-green);
+  color: #fff;
+}
+.dv-paper li.dv-pop .dv-sq {
+  animation: dvCk 0.4s var(--spring);
+}
+.dv-none {
+  margin: 4px 0 0;
+  color: var(--paper-mute);
+  font-weight: 600;
+}
+
+/* plan dana (Nina): stanje i dugme "Završi organizaciju" */
+.dv-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--orange);
+  font-weight: 700;
+}
+.dv-live svg {
+  width: 15px;
+  height: 15px;
+}
+.dv-shottag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--shot) 18%, transparent);
+  color: var(--shot);
+  font-family: var(--f-body);
+  font-size: 12px;
+  font-weight: 700;
+}
+.dv-shottag svg {
+  width: 12px;
+  height: 12px;
+}
+.dv-fin {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 62px;
+  border-radius: 20px;
+  background: var(--grad);
+  color: var(--on-accent);
+  font-family: var(--f-display);
+  font-weight: 800;
+  font-size: 20px;
+  letter-spacing: -0.01em;
+  box-shadow: 0 18px 40px -20px var(--orange);
+  transition: transform 0.2s var(--ease);
+  animation: rowIn 0.45s var(--ease) backwards;
+}
+.dv-fin svg {
+  width: 22px;
+  height: 22px;
+}
+.dv-fin:active {
+  transform: scale(0.98);
+}
+
+/* kalendari */
+.cday.nil {
+  cursor: default;
+}
+.cday.nil:hover {
+  border-color: var(--line);
+}
+.dv-okd {
+  position: absolute;
+  z-index: 1;
+  top: -7px;
+  right: -7px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--orange);
+  color: var(--on-accent);
+  box-shadow: 0 0 0 3px var(--surface);
+}
+.dv-okd svg {
+  width: 12px;
+  height: 12px;
+}
+.cday.orgd {
+  border-color: color-mix(in srgb, var(--orange) 40%, transparent);
+}
+.cchip.shot {
+  background: color-mix(in srgb, var(--shot) 20%, transparent);
+}
+.cchip.shot::before {
+  background: var(--shot);
+  box-shadow: 0 0 6px var(--shot);
+}
+
+/* builder: blokovi snimljenih entiteta */
+.bblk.shot {
+  background: color-mix(in srgb, var(--shot) 10%, var(--surface));
+  border-color: color-mix(in srgb, var(--shot) 40%, transparent);
+  color: var(--shot);
+}
+.bblk.shot > :not(.tag):not(.ck2),
+.bblk.shot > :not(.tag):not(.ck2) * {
+  color: inherit;
+}
+
+/* Content Manager: tekst čekiranih entiteta u samoj skripti (klasa iz paintShot, samo prikaz) */
+#edBody > .nb.ed-shot > .nb-t,
+#edBody > .nb.ed-shot > .nb-t *,
+#edBody > .nb.ed-shot > .nb-m,
+#edBody > .nb.ed-shot .tb-c {
+  color: var(--shot);
+}
+#edBody > .nb.ed-shot > .nb-t {
+  transition: color 0.3s;
+}
+html.ed-print #edBody > .nb.ed-shot > .nb-t,
+html.ed-print #edBody > .nb.ed-shot > .nb-t *,
+html.ed-print #edBody > .nb.ed-shot > .nb-m,
+html.ed-print #edBody > .nb.ed-shot .tb-c {
+  color: var(--paper-green);
+}
+.bblk.shot .tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--shot);
+  color: var(--shot-ink);
+}
+.bblk.shot .tag svg {
+  width: 12px;
+  height: 12px;
+}
+
+/* pregled entiteta: velika skripta */
+.dvs {
+  position: fixed;
+  inset: 0;
+  z-index: 89;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--ink);
+  opacity: 0;
+  transition: opacity 0.3s;
+}
+.dvs.open {
+  opacity: 1;
+}
+.dvs-in {
+  width: min(880px, 100%);
+  margin: 0 auto;
+  padding: 0 clamp(16px, 4vw, 28px)
+    calc(60px + env(safe-area-inset-bottom, 0px));
+  transform: translateY(18px);
+  transition: transform 0.45s var(--spring);
+}
+.dvs.open .dvs-in {
+  transform: none;
+}
+.dvs-hd {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: calc(16px + env(safe-area-inset-top, 0px)) 0 16px;
+  background: color-mix(in srgb, var(--ink) 88%, transparent);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border-bottom: 1px solid var(--line);
+}
+.dvs-x {
+  flex: none;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.dvs-x svg {
+  width: 20px;
+  height: 20px;
+}
+.dvs-t {
+  min-width: 0;
+  flex: 1;
+}
+.dvs-t span {
+  font-size: 14px;
+  color: var(--muted);
+}
+.dvs-t h2 {
+  margin: 2px 0 0;
+  font-family: var(--f-display);
+  font-weight: 800;
+  font-size: clamp(24px, 4vw, 36px);
+  line-height: 1.05;
+  letter-spacing: -0.025em;
+  overflow-wrap: anywhere;
+}
+.dvs-pct {
+  flex: none;
+  display: grid;
+  justify-items: end;
+  line-height: 1.1;
+}
+.dvs-pct b {
+  font-family: var(--f-display);
+  font-weight: 800;
+  font-size: 28px;
+  font-variant-numeric: tabular-nums;
+}
+.dvs-pct span {
+  font-size: 13px;
+  color: var(--muted);
+}
+.dvs-pct.all b {
+  color: var(--shot);
+}
+.dvs-body {
+  display: grid;
+  gap: 12px;
+  padding-top: 22px;
+}
+.dvs-sec {
+  --ec: var(--orange);
+  position: relative;
+  padding: 18px 22px 20px 28px;
+  border-radius: 24px;
+  background: color-mix(in srgb, var(--ec) 6%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--ec) 22%, transparent);
+  overflow: hidden;
+  transition:
+    background 0.35s,
+    border-color 0.35s,
+    color 0.35s;
+  animation: rowIn 0.45s var(--ease) backwards;
+}
+.dvs-sec::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 16px;
+  bottom: 16px;
+  width: 5px;
+  border-radius: 0 5px 5px 0;
+  background: var(--ec);
+  transition: background 0.35s;
+}
+.dvs-sec.free {
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+  padding-block: 6px;
+}
+.dvs-sec.free::before {
+  display: none;
+}
+.dvs-sec.cur {
+  border-color: color-mix(in srgb, var(--ec) 60%, transparent);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--ec) 50%, transparent),
+    0 24px 50px -30px var(--ec);
+}
+.dvs-sec.on {
+  --ec: var(--shot);
+  background: color-mix(in srgb, var(--shot) 10%, var(--surface));
+  border-color: color-mix(in srgb, var(--shot) 36%, transparent);
+  color: var(--shot);
+}
+.dvs-sec.on .dvs-txt * {
+  color: inherit;
+}
+.dvs-sec.on.cur {
+  border-color: color-mix(in srgb, var(--shot) 70%, transparent);
+}
+.dvs-sec.dv-pop.on::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    transparent 0%,
+    color-mix(in srgb, var(--shot) 26%, transparent) 50%,
+    transparent 100%
+  );
+  transform: translateY(-100%);
+  animation: dvsSweep 0.8s var(--ease) forwards;
+  pointer-events: none;
+}
+@keyframes dvsSweep {
+  to {
+    transform: translateY(100%);
+  }
+}
+.dvs-lab {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 12px;
+  color: var(--cream);
+}
+.dvs-lab.more {
+  margin-bottom: 8px;
+  opacity: 0.75;
+}
+.dvs-dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--ec);
+  box-shadow: 0 0 10px var(--ec);
+}
+.dvs-lab b {
+  font-family: var(--f-display);
+  font-size: 18px;
+}
+.dvs-when {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.dvs-ok {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 12px 5px 9px;
+  border-radius: 999px;
+  background: var(--shot);
+  color: var(--shot-ink);
+  font-size: 13px;
+  font-weight: 800;
+}
+.dvs-ok svg {
+  width: 14px;
+  height: 14px;
+}
+.dvs-props {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.dvs-props span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 10px;
+  background: var(--paper);
+  color: var(--paper-ink);
+  font-size: 14px;
+  font-weight: 700;
+  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.25);
+}
+.dvs-props svg {
+  width: 14px;
+  height: 14px;
+}
+.dvs-sec.on .dvs-props span {
+  opacity: 0.6;
+  text-decoration: line-through;
+}
+.dvs-txt {
+  font-size: clamp(19px, 2.3vw, 24px);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.dvs-txt > * {
+  margin: 0;
+}
+.dvs-txt > * + * {
+  margin-top: 0.5em;
+}
+.dvs-txt h1,
+.dvs-txt h2,
+.dvs-txt h3 {
+  font-family: var(--f-display);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+.dvs-txt h1 {
+  font-size: 1.45em;
+}
+.dvs-txt h2 {
+  font-size: 1.25em;
+}
+.dvs-txt h3 {
+  font-size: 1.1em;
+}
+.dvs-txt img {
+  max-width: 100%;
+  border-radius: 14px;
+}
+.dvs-txt table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.75em;
+}
+.dvs-txt td,
+.dvs-txt th {
+  border: 1px solid var(--line);
+  padding: 6px 8px;
+  text-align: left;
+}
+
+@media (max-width: 860px) {
+  .dv-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 26px;
+  }
+  .dv-paper {
+    position: relative;
+    top: 0;
+    transform: rotate(0.6deg);
+    margin: 6px 4px 0;
+  }
+}
+@media (max-width: 560px) {
+  .dv-row {
+    grid-template-columns: 54px minmax(0, 1fr) auto;
+    gap: 10px;
+    padding: 14px 12px 14px 16px;
+  }
+  .dv-ev,
+  .dv-gap {
+    grid-template-columns: 54px minmax(0, 1fr);
+    gap: 10px;
+  }
+  .dv-tm {
+    font-size: 16px;
+  }
+  .dv-main > b {
+    font-size: 19px;
+  }
+  .dv-ck {
+    width: 46px;
+    height: 46px;
+  }
+  .dv-sum {
+    padding: 16px;
+  }
+  .dvs-sec {
+    padding: 14px 14px 16px 20px;
+  }
+  .dvs-pct b {
+    font-size: 22px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dv-row.dv-pop::after,
+  .dvs-sec.dv-pop.on::after {
+    display: none;
+  }
+}
