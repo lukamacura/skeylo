@@ -5,14 +5,16 @@ import { AnimatePresence, motion } from "framer-motion";
 import {
   ArrowUpRight,
   Check,
+  CreditCard,
+  Database,
+  Hammer,
+  Handshake,
   Palette,
   Rocket,
-  Smartphone,
-  Gauge,
-  LayoutDashboard,
 } from "lucide-react";
 import { MONTHLY, PACKS, type Pack } from "./data";
 import {
+  CARD,
   DISPLAY,
   Grid,
   Headline,
@@ -230,25 +232,97 @@ export function Price() {
 }
 
 /* ------------------------------------------------------------------------ */
-/* Start: working day 1 to launch                                            */
+/* Start: from confirmation to launch, per package                         */
 /* ------------------------------------------------------------------------ */
 
+/* Luka's six steps. Days are working days after payment; they differ by
+   package (Standard is done by day 10, Pro by day 14). */
 const PLAN = [
-  { day: 1, title: "Brend i kategorije", I: Palette },
-  { day: 4, title: "Dizajn na tvom telefonu", I: Smartphone },
-  { day: 8, title: "Admin i tvoji proizvodi", I: LayoutDashboard },
-  { day: 12, title: "Test brzine i linkova", I: Gauge },
-  { day: 14, title: "Live. Link u bio.", I: Rocket },
-];
+  {
+    title: "Potvrda",
+    note: "Biraš Standard ili Pro",
+    days: { standard: "Danas", pro: "Danas" },
+    I: Handshake,
+  },
+  {
+    title: "Plaćanje",
+    note: "Karticom, preko Stripe-a",
+    days: { standard: "Danas", pro: "Danas" },
+    I: CreditCard,
+  },
+  {
+    title: "Dizajn",
+    note: "Tvoj brend, prvo na telefonu",
+    days: { standard: "Dan 1–2", pro: "Dan 1–3" },
+    I: Palette,
+  },
+  {
+    title: "Informacioni sistem",
+    note: "Admin, baza proizvoda, tvoj kod",
+    days: { standard: "Dan 3–4", pro: "Dan 4–7" },
+    I: Database,
+  },
+  {
+    title: "Izrada",
+    note: "Katalog, QC galerija, linkovi",
+    days: { standard: "Dan 5–8", pro: "Dan 8–12" },
+    I: Hammer,
+  },
+  {
+    title: "Test i lansiranje",
+    note: "Brzina i linkovi, pa link u bio",
+    days: { standard: "Dan 9–10", pro: "Dan 13–14" },
+    I: Rocket,
+  },
+] as const;
+
+const TOTAL: Record<Pack["id"], number> = { standard: 10, pro: 14 };
+
+type Step = (typeof PLAN)[number];
 
 export function Start() {
   const t = useTheme();
   const phone = useIsPhone();
-  /* one stop per milestone, then a rest on "live" */
-  const { step } = useBeat(PLAN.length + 1, [900, 900, 900, 900, 900, 2600]);
+  const [pack, setPack] = useState<Pack["id"]>("pro");
+  /* one stop per step, then a rest on launch */
+  const { step } = useBeat(PLAN.length + 1, [...PLAN.map(() => 850), 2600]);
   const at = Math.min(step, PLAN.length - 1);
-  /* the stops sit evenly, whatever the day numbers */
   const pct = at / (PLAN.length - 1);
+
+  const tabs = (
+    <motion.div
+      variants={item}
+      role="tablist"
+      className="mt-4 inline-flex p-1 md:mt-6"
+      style={{ background: CARD, border: `1px solid ${t.line}` }}
+    >
+      {PACKS.map((p) => {
+        const on = p.id === pack;
+        return (
+          <button
+            key={p.id}
+            role="tab"
+            aria-selected={on}
+            onClick={() => setPack(p.id)}
+            className="relative px-4 py-2 text-[11.5px] font-bold uppercase tracking-[0.14em] md:px-5 md:text-[12px]"
+            style={{ fontFamily: MONO, color: on ? INK : t.muted }}
+          >
+            {on && (
+              <motion.span
+                layoutId="mr-start-tab"
+                className="absolute inset-0"
+                style={{ background: LIME }}
+                transition={{ type: "spring", stiffness: 420, damping: 34 }}
+              />
+            )}
+            <span className="relative">
+              {p.name} · {TOTAL[p.id]} dana
+            </span>
+          </button>
+        );
+      })}
+    </motion.div>
+  );
 
   return (
     <Slide backdrop={<Grid fade="50% 30%" />}>
@@ -256,37 +330,46 @@ export function Start() {
         <Headline center={!phone}>
           {"Od potvrde [[do\u00a0lansiranja.]]"}
         </Headline>
+        {tabs}
       </div>
 
       {phone ? (
-        /* phones: the plan runs down */
+        /* phones: the steps run down */
         <motion.ol
           variants={pop}
-          className="relative mt-6 flex flex-col gap-4 pl-1"
+          className="relative mt-5 flex flex-col gap-3.5"
         >
           <span
             aria-hidden
-            className="absolute bottom-3 left-[18px] top-3 w-[2px]"
+            className="absolute bottom-4 left-[17px] top-4 w-[2px]"
             style={{ background: t.line }}
           />
           <motion.span
             aria-hidden
-            className="absolute left-[18px] top-3 w-[2px] origin-top"
-            style={{ background: LIME, height: "calc(100% - 24px)" }}
+            className="absolute left-[17px] top-4 w-[2px] origin-top"
+            style={{ background: LIME, height: "calc(100% - 32px)" }}
             animate={{ scaleY: pct }}
             transition={{ type: "spring", stiffness: 120, damping: 20 }}
           />
           {PLAN.map((m, i) => (
-            <Milestone key={m.day} m={m} on={i <= at} now={i === at} row />
+            <Milestone
+              key={m.title}
+              m={m}
+              n={i + 1}
+              day={m.days[pack]}
+              on={i <= at}
+              now={i === at}
+              row
+            />
           ))}
         </motion.ol>
       ) : (
         <motion.div
           variants={pop}
-          className="relative mx-auto mt-12 w-full max-w-5xl"
+          className="relative mx-auto mt-12 w-full max-w-6xl"
         >
           <div
-            className="relative mx-[10%] h-[2px]"
+            className="relative mx-[8.33%] h-[2px]"
             style={{ background: t.line }}
           >
             <motion.span
@@ -296,9 +379,16 @@ export function Start() {
               transition={{ type: "spring", stiffness: 120, damping: 20 }}
             />
           </div>
-          <ol className="-mt-[19px] grid grid-cols-5">
+          <ol className="-mt-[20px] grid grid-cols-6">
             {PLAN.map((m, i) => (
-              <Milestone key={m.day} m={m} on={i <= at} now={i === at} />
+              <Milestone
+                key={m.title}
+                m={m}
+                n={i + 1}
+                day={m.days[pack]}
+                on={i <= at}
+                now={i === at}
+              />
             ))}
           </ol>
         </motion.div>
@@ -309,23 +399,47 @@ export function Start() {
 
 function Milestone({
   m,
+  n,
+  day,
   on,
   now,
   row = false,
 }: {
-  m: (typeof PLAN)[number];
+  m: Step;
+  n: number;
+  day: string;
   on: boolean;
   now: boolean;
   row?: boolean;
 }) {
   const t = useTheme();
   const { I } = m;
+  const tag = (
+    <span
+      className="flex items-center gap-2 text-[10.5px] uppercase tracking-[0.16em] md:justify-center md:text-[11px]"
+      style={{ fontFamily: MONO }}
+    >
+      <span style={{ color: t.muted }}>0{n}</span>
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.span
+          key={day}
+          initial={{ opacity: 0, y: 4 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -4 }}
+          transition={{ duration: 0.16 }}
+          style={{ color: on ? LIME : t.muted }}
+        >
+          {day}
+        </motion.span>
+      </AnimatePresence>
+    </span>
+  );
   return (
     <li
-      className={`relative flex ${row ? "items-center gap-4" : "flex-col items-center text-center"}`}
+      className={`relative flex ${row ? "items-center gap-3.5" : "flex-col items-center text-center"}`}
     >
       <motion.span
-        className="relative z-10 grid h-[38px] w-[38px] shrink-0 place-items-center"
+        className="relative z-10 grid h-[36px] w-[36px] shrink-0 place-items-center md:h-[40px] md:w-[40px]"
         animate={{
           background: on ? LIME : INK,
           color: on ? INK : t.muted,
@@ -336,18 +450,19 @@ function Milestone({
       >
         <I size={17} />
       </motion.span>
-      <span className={row ? "min-w-0" : "mt-3 px-2"}>
+      <span className={row ? "min-w-0 flex-1" : "mt-3 px-2"}>
+        {tag}
         <span
-          className="block text-[10.5px] uppercase tracking-[0.18em] md:text-[11px]"
-          style={{ fontFamily: MONO, color: on ? LIME : t.muted }}
-        >
-          Dan {m.day}
-        </span>
-        <span
-          className="mt-0.5 block text-[18px] uppercase leading-tight transition-colors duration-300 md:text-[20px]"
+          className="mt-0.5 block text-[18px] uppercase leading-[1.05] transition-colors duration-300 md:mt-1 md:text-[21px]"
           style={{ fontFamily: DISPLAY, color: on ? t.fg : t.muted }}
         >
           {m.title}
+        </span>
+        <span
+          className="mt-0.5 block text-[12.5px] leading-snug md:mt-1.5 md:text-[13.5px]"
+          style={{ color: t.muted }}
+        >
+          {m.note}
         </span>
       </span>
     </li>
