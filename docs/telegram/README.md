@@ -11,6 +11,16 @@ Jedna Telegram grupa ("Skeylo tim") u kojoj sva četvorica vide šta se dešava 
  Telegram dugme / komanda ──► n8n "Dugmići" ──► os.tg_in() ─┘
 ```
 
+## Utišano (od 8. 12. 2026)
+
+**Skeylo grupa trenutno ćuti** (`tg.cfg mute = 'skeylo'`, migracija `tg_mute_segments`, `skeylo-mute.sql`). ILS poruke i dalje idu.
+Utišane poruke se upisuju u `tg.out` sa `err = 'utišano'`, pa se posle uključivanja ništa staro ne šalje.
+
+```sql
+update tg.cfg set v = ''           where k = 'mute';  -- Skeylo ponovo radi
+update tg.cfg set v = 'skeylo,ils' where k = 'mute';  -- ćuti i ILS
+```
+
 ## Trenutno stanje (6. 11. 2026)
 
 - Grupa **skeylo** (`-5324949328`) upisana ručno u `tg.cfg.group_chat_id` (bez `/povezi`).
@@ -180,4 +190,5 @@ join cron.job j using (jobid) where j.jobname = 'tg-tick' order by start_time de
 - `err` = `HTTP 500` → otvori n8n → Executions, greška je u Telegram nodu (najčešće pogrešan token ili bot nije u grupi).
 - Grupa je promenila ID (postala supergrupa) → ponovo `/povezi KOD`.
 - Neuspela poruka se pokušava do 5 puta u naredna 3 sata, posle toga odustaje (stari podsetnik nema smisla).
-- Sve ugasiti: `select cron.unschedule('tg-tick'); update tg.cfg set v = '' where k = 'webhook_url';`
+- Privremeno utišati: `update tg.cfg set v = 'skeylo,ils' where k = 'mute';` (vidi „Utišano“ gore).
+- Sve ugasiti zauvek: `select cron.unschedule('tg-tick'); update tg.cfg set v = '' where k = 'webhook_url';`
