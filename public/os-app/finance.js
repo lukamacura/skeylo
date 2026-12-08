@@ -356,6 +356,38 @@ window.SKFinance = function (X) {
       st = /[aeiou]$/.test(n) ? n.slice(0, -1) : n;
     return [u.id, new RegExp("^@?" + st + SUF + "$")];
   });
+  /* ime sa jednom slovnom greškom („Fiip“, „Flip“, „Nnia“): slovo viška, manjka, pogrešno ili dva
+     zamenjena mesta, uz isto prvo slovo i bar 4 slova. Bez ovoga „Fiip 80.000 ILS“ nema osobu, a
+     ima klijenta, pa postaje uplata klijenta umesto Filipove isplate. */
+  const WHO_T = TEAM.map((u) => [
+    u.id,
+    [...new Set([fold(u.name), fold(u.voc || "")].filter(Boolean))],
+  ]);
+  const near1 = (a, b) => {
+    const la = a.length,
+      lb = b.length;
+    if (Math.abs(la - lb) > 1) return false;
+    let i = 0;
+    while (i < la && i < lb && a[i] === b[i]) i++;
+    if (la === lb)
+      return (
+        a.slice(i + 1) === b.slice(i + 1) ||
+        (a[i] === b[i + 1] &&
+          a[i + 1] === b[i] &&
+          a.slice(i + 2) === b.slice(i + 2))
+      );
+    return la > lb
+      ? a.slice(i + 1) === b.slice(i)
+      : a.slice(i) === b.slice(i + 1);
+  };
+  const whoTypo = (t) => {
+    t = t.replace(/^@/, "");
+    if (t.length < 4 || !/^[a-z]+$/.test(t)) return null;
+    const w = WHO_T.find(([, ns]) =>
+      ns.some((n) => n[0] === t[0] && near1(t, n)),
+    );
+    return w ? w[0] : null;
+  };
   const W = (s) => new Set(s.split(" "));
   const ME_W = W("ja meni mene sebi"),
     CO_W = W("firma firmi firmu firme skeylo skeylu agencija agenciji"),
@@ -663,6 +695,18 @@ window.SKFinance = function (X) {
       }
       if (FILL.has(t)) used[i] = true;
     }
+    /* niko nije prepoznat tačno: probaj ime sa slovnom greškom među rečima koje ništa nisu postale */
+    if (!p.who && !p.co)
+      for (let i = 0; i < toks.length; i++) {
+        if (used[i] || cand.some((c) => c.i === i || c.ex.includes(i)))
+          continue;
+        const id = whoTypo(F[i]);
+        if (id) {
+          p.who = id;
+          used[i] = true;
+          break;
+        }
+      }
     if (cand.length) {
       const b = cand.reduce((a, c) => (c.v > a.v ? c : a));
       p.amount = Math.round(b.v * 100) / 100;
