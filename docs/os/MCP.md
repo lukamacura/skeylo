@@ -44,8 +44,8 @@ i `undo_token` (24 sata). Vault nema alat, a od modela se iz baze čita samo ime
    i `https://genqnvmmykoztpkzrkbo.supabase.co/.well-known/oauth-authorization-server/auth/v1` vraćaju JSON.
 4. **Claude:** Customize → Connectors → Add custom connector → ime "Skeylo OS", URL `https://www.skeylo.com/mcp`.
    Svako od četvoro se poveže svojim nalogom.
-5. **Faza 2 (upis):** kad čitanje radi nedelju dana bez grešaka, na Vercelu `OS_MCP_WRITE=1` pa redeploy.
-   Dok to nije uključeno, alati za upis se uopšte ne prikazuju Claude-u.
+5. **Faza 2 (upis):** uključena 2026-12-11 (upis je podrazumevano dozvoljen). Za hitno gašenje na Vercelu
+   `OS_MCP_WRITE=0` pa redeploy: alati za upis se tada uopšte ne prikazuju Claude-u.
 
 ## Pravilo za commit
 
@@ -72,7 +72,7 @@ Provereno 2026-12-03 (lokalno, sa pravom sesijom za čitanje; upis u transakciji
 - [ ] Povezivanje u Claude-u otvara Skeylo prijavu, posle "Dozvoli" konektor je aktivan (posle koraka 1–4).
 - [ ] Ana (klijentski nalog) ne može da poveže konektor (stranica prikazuje "Nema pristupa" i odbija; server vraća 403).
 - [ ] Link posle 1 sata više ne radi (potpisani link ističe; vidi napomenu o bucketu).
-- [ ] "Upiši skriptu X u ILS decembar, To Write" se vidi u OS-u sa `updatedBy` "Filip (Claude)" (posle `OS_MCP_WRITE=1`).
+- [ ] "Upiši skriptu X u ILS decembar, To Write" se vidi u OS-u sa `updatedBy` "Filip (Claude)" (upis uključen 2026-12-11).
 - [ ] Nova faza u pipeline-u je vidljiva i Ani u CRM-u.
 - [ ] Nova faza dodata u `os-schema.ts` se pojavi u `os_info` bez izmene MCP-a.
 

@@ -25,8 +25,8 @@ import {
 } from "./os";
 
 export const MCP_VERSION = "1.0.0";
-/* Faza 2 (upis) se uključuje sa OS_MCP_WRITE=1, kad čitanje radi nedelju dana bez grešaka. */
-export const writeEnabled = () => process.env.OS_MCP_WRITE === "1";
+/* Faza 2 (upis) je uključena od 2026-12-11. Gašenje u hitnom slučaju: OS_MCP_WRITE=0 na Vercelu pa redeploy. */
+export const writeEnabled = () => process.env.OS_MCP_WRITE !== "0";
 
 /* ---------------- sitnice ---------------- */
 
@@ -1517,7 +1517,7 @@ export function registerTools(server: McpServer, me: Me) {
     },
   );
 
-  /* ======================= upis (faza 2: OS_MCP_WRITE=1) ======================= */
+  /* ======================= upis (faza 2, gasi se sa OS_MCP_WRITE=0) ======================= */
 
   const now = () => Date.now();
   const stamp = () => ({ updatedAt: now(), updatedBy: byClaude(me) });
