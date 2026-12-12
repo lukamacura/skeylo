@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="sr" class="boot">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Neto · Skeylo</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="/crm-neto/img/neto.webp" type="image/webp">
+<meta name="theme-color" content="#f6f5f1">
+<link rel="preconnect" href="https://genqnvmmykoztpkzrkbo.supabase.co" crossorigin>
+<link rel="preload" href="/os-app/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/crm-neto/app.css">
+</head>
+<body>
+<!-- Neto CRM: prijava → pregled (izveštaji, skripte, kreative, raspored, šifre). Sve crta app.js. -->
+<header class="bar" id="bar">
+  <a class="brand" href="#" aria-label="Početna">
+    <img src="/crm-neto/img/neto.webp" alt="Neto" width="48" height="29">
+    <i aria-hidden="true">×</i>
+    <img class="sk" src="/crm-neto/img/skeylo.webp" alt="Skeylo" width="62" height="22">
+  </a>
+  <button class="me" id="me" type="button" aria-haspopup="menu" aria-expanded="false" hidden><span class="av" id="meAv"></span><span class="nm" id="meNm"></span></button>
+</header>
+
+<main class="main" id="main" tabindex="-1"></main>
+
+<section class="login" id="login" hidden>
+  <form class="lbox" id="lform" novalidate autocomplete="on">
+    <img class="lmark" src="/crm-neto/img/neto.webp" alt="Neto" width="96" height="57">
+    <h1>Neto <span>platforma</span></h1>
+    <label class="fld"><span>Ime</span><input id="lName" name="username" autocomplete="username" autocapitalize="words" spellcheck="false" maxlength="40" placeholder="npr. Jovana"></label>
+    <label class="fld"><span>Šifra</span><input id="lPass" name="password" type="password" autocomplete="current-password"></label>
+    <p class="lerr" id="lErr" aria-live="polite"></p>
+    <button class="btn solid wide" id="lGo" type="submit">Uđi</button>
+    <p class="lfoot">Skeylo · klijentska platforma</p>
+  </form>
+</section>
+
+<div class="toast" id="toast" role="status" aria-live="polite"><span id="toastMsg"></span><button type="button" id="toastAct" hidden></button></div>
+
+<script src="/os-app/supabase.js" defer></script>
+<script src="/os/env.js" defer></script>
+<script src="/crm-neto/app.js" defer></script>
+</body>
+</html>

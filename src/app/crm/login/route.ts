@@ -4,6 +4,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { clientEnv, sameSecret } from "@/lib/same-secret";
+import { crmClientId } from "@/lib/crm-clients";
 
 export const dynamic = "force-dynamic";
 
@@ -28,6 +29,7 @@ export async function POST(req: Request) {
     return Response.json({ error: "bad_login" }, { status: 400 });
 
   const secret = clientEnv("CRM_PASSWORD", client);
+  const cid = crmClientId(client); // id klijenta u OS-u (Neto: "neto" → nasumičan id)
   if (!secret)
     return Response.json({ error: "not_configured" }, { status: 503 });
   if (!sameSecret(body.password, secret))
@@ -40,7 +42,7 @@ export async function POST(req: Request) {
   const { data: known } = await db
     .from("client_users")
     .select("user_id, name")
-    .eq("client_id", client)
+    .eq("client_id", cid)
     .eq("slug", slug)
     .maybeSingle();
 
@@ -57,7 +59,7 @@ export async function POST(req: Request) {
     const { error } = await supabaseAdmin.auth.admin.createUser({
       email,
       email_confirm: true,
-      user_metadata: { crm_client: client, name },
+      user_metadata: { crm_client: cid, name },
     });
     // već postoji (npr. dva paralelna logina): nastavljamo sa istim nalogom
     if (error && error.status !== 422)
@@ -76,7 +78,7 @@ export async function POST(req: Request) {
     const { error } = await db
       .from("client_users")
       .upsert(
-        { user_id: link.user.id, client_id: client, slug, name },
+        { user_id: link.user.id, client_id: cid, slug, name },
         { onConflict: "user_id", ignoreDuplicates: true },
       );
     if (error) return Response.json({ error: "server" }, { status: 500 });

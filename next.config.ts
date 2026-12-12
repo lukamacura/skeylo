@@ -45,6 +45,8 @@ const nextConfig: NextConfig = {
       { source: "/os", destination: "/os-app/index.html" },
       // CRM klijenta (Infinity Laser) čita iste podatke iz OS-a; linkovi su /crm#...
       { source: "/crm", destination: "/crm-app/index.html" },
+      // Neto CRM: laka aplikacija u public/crm-neto, isti podaci i iste hash rute kao /crm.
+      { source: "/crm/neto", destination: "/crm-neto/index.html" },
       // Upload-ovi iz OS-a: app.js ih čuva kao "/_blob/<id>".
       ...(supabaseUrl
         ? [
