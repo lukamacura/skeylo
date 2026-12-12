@@ -1,0 +1,866 @@
+/* GENERISANO iz public/crm-app/shell.css (scripts/crm-theme.mjs). Ne menjati ručno: izmena ide u ILS fajl, pa se skripta pokrene ponovo. */
+/* CRM na sajtu: ulaz (izbor klijenta → prijava), meni naloga, mekano pojavljivanje naslova.
+   Sve ostalo je app.css (dizajn iz docs/os/Skeylo CRM Minimalist App Design.html).
+   Animacije ulaza su samo transform/opacity (rade na GPU-u i kad je glavna nit zauzeta). */
+
+/* dok ulaz nije gotov, aplikacija se ne vidi */
+html.gated body > :not(.gate) {
+  visibility: hidden;
+}
+
+/* ---------- ulaz: zavesa preko cele stranice ---------- */
+.gate {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: grid;
+  grid-template: 1fr / 1fr;
+  place-items: center;
+  padding: calc(24px + env(safe-area-inset-top, 0px)) 16px
+    calc(24px + env(safe-area-inset-bottom, 0px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--bg);
+  will-change: opacity;
+}
+.gate.out {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.55s cubic-bezier(0.4, 0, 0.2, 1);
+}
+.gate[hidden] {
+  display: none;
+}
+.gglow {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+.gglow.n {
+  background: radial-gradient(
+    800px 520px at 50% -12%,
+    rgba(240, 150, 80, 0.1),
+    transparent 70%
+  );
+}
+.gglow.c {
+  opacity: 0;
+  background: radial-gradient(
+    900px 560px at 50% -10%,
+    rgba(241, 84, 78, 0.16),
+    transparent 70%
+  );
+}
+
+/* oba ekrana stoje na istom mestu; vidljiv je onaj koji je aktivan */
+.gpick,
+.gbox {
+  grid-area: 1 / 1;
+  position: relative;
+  width: min(420px, 100%);
+}
+.gpick[hidden] {
+  display: none;
+}
+.gbox {
+  visibility: hidden;
+}
+/* prijava se pojavljuje samo kroz prelaz (crm-db.js) */
+.gbox > * {
+  opacity: 0;
+}
+
+/* ---------- izbor klijenta ---------- */
+.gpick {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+}
+.gwm {
+  width: 112px;
+  aspect-ratio: 520/177;
+  margin-bottom: 34px;
+  background: url("/os-app/img/d5fd595e8e.png") center/contain no-repeat;
+}
+.gkick {
+  margin: 0 0 10px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.gpick h1 {
+  margin: 0 0 30px;
+  font-family: var(--f-display);
+  font-weight: 400;
+  font-size: clamp(38px, 10vw, 52px);
+  line-height: 1.02;
+  letter-spacing: -0.01em;
+  font-weight: 800;
+  font-style: italic;
+  letter-spacing: -0.015em;
+}
+.gpick h1 .em {
+  padding-right: 0.06em;
+}
+.gcl {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 12px;
+}
+.gc {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 14px 12px 12px;
+  border-radius: 26px;
+  text-align: left;
+  background: linear-gradient(
+    160deg,
+    rgba(255, 255, 255, 0.055),
+    rgba(255, 255, 255, 0.02)
+  );
+  border: 1px solid rgba(220, 217, 211, 0.16);
+  box-shadow: 0 24px 50px -30px #000;
+  transition:
+    transform 0.25s var(--ease),
+    border-color 0.25s,
+    background-color 0.25s;
+  -webkit-tap-highlight-color: transparent;
+}
+.gc:hover {
+  border-color: rgba(220, 217, 211, 0.32);
+}
+.gc:active {
+  transform: scale(0.975);
+  transition-duration: 0.1s;
+}
+.gci {
+  flex: none;
+  width: 60px;
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: radial-gradient(#262626, #121212 70%);
+  box-shadow: 0 0 0 1px rgba(220, 217, 211, 0.24);
+}
+.gci img {
+  width: 66%;
+  height: 66%;
+  object-fit: contain;
+}
+.gct {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.gct b {
+  font-family: var(--f-display);
+  font-weight: 400;
+  font-size: 22px;
+  line-height: 1.15;
+  color: var(--cream);
+  font-weight: 800;
+  font-style: italic;
+  letter-spacing: -0.015em;
+}
+.gct small {
+  font-size: 13px;
+  color: var(--muted);
+}
+.gca {
+  flex: none;
+  width: 42px;
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--metal);
+  color: #fff;
+  transition: transform 0.3s var(--ease);
+}
+.gca svg {
+  width: 18px;
+  height: 18px;
+}
+.gc:hover .gca {
+  transform: translateX(3px);
+}
+
+/* ulazak izbora: redom, mekano */
+.gpick.in > * {
+  animation: gUp 0.7s var(--ease) both;
+  animation-delay: calc(var(--i, 0) * 70ms + 60ms);
+}
+@keyframes gUp {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
+
+/* ---------- prijava ---------- */
+.gbox {
+  display: grid;
+  justify-items: center;
+  gap: 18px;
+  text-align: center;
+}
+.gback {
+  position: fixed;
+  top: calc(16px + env(safe-area-inset-top, 0px));
+  left: 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 42px;
+  padding: 0 16px 0 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--line);
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--cream);
+  transition: background-color 0.2s;
+}
+.gback:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+.gback:active {
+  transform: scale(0.96);
+}
+.gback svg {
+  width: 18px;
+  height: 18px;
+}
+.gmark {
+  position: relative;
+  width: 108px;
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: radial-gradient(#262626, #121212 70%);
+  box-shadow:
+    0 0 0 1px rgba(220, 217, 211, 0.22),
+    0 30px 70px -20px rgba(241, 84, 78, 0.35);
+  will-change: transform;
+}
+.gmark::before {
+  content: "";
+  position: absolute;
+  inset: -7px;
+  border-radius: 50%;
+  border: 1px solid rgba(220, 217, 211, 0.35);
+}
+/* dok se aplikacija priprema: prsten polako kruži (GPU) */
+.gmark::after {
+  content: "";
+  position: absolute;
+  inset: -7px;
+  border-radius: 50%;
+  border: 1.5px solid transparent;
+  border-top-color: rgba(240, 238, 234, 0.9);
+  opacity: 0;
+  transition: opacity 0.3s;
+}
+.gbox.busy .gmark::after {
+  opacity: 1;
+  animation: gSpin 0.9s linear infinite;
+}
+@keyframes gSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.gmark img {
+  width: 66%;
+  height: 66%;
+  object-fit: contain;
+}
+.gbox h1 {
+  margin: 6px 0 0;
+  font-family: var(--f-display);
+  font-weight: 400;
+  font-size: clamp(34px, 9vw, 44px);
+  line-height: 1.05;
+  font-weight: 800;
+  font-style: italic;
+  letter-spacing: -0.015em;
+}
+.gbox h1 .em {
+  padding-right: 0.06em;
+}
+.gsub {
+  margin: -8px 0 6px;
+  color: var(--muted);
+  font-size: 15px;
+}
+.gfield {
+  width: 100%;
+  display: grid;
+  gap: 6px;
+  text-align: left;
+}
+.gfield span {
+  padding-left: 4px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.gfield input {
+  width: 100%;
+  height: 56px;
+  padding: 0 18px;
+  border-radius: 18px;
+  border: 1px solid rgba(220, 217, 211, 0.16);
+  background: rgba(9, 9, 9, 0.6);
+  color: var(--cream);
+  font: inherit;
+  font-size: 17px; /* 16px+ da iOS ne zumira */
+  outline: none;
+  transition:
+    border-color 0.25s,
+    box-shadow 0.3s;
+}
+.gfield input:focus {
+  border-color: rgba(220, 217, 211, 0.5);
+  box-shadow: 0 0 0 4px rgba(241, 84, 78, 0.1);
+}
+.gerr {
+  min-height: 22px;
+  margin: -6px 0 -8px;
+  color: #f04b46;
+  font-size: 15px;
+}
+.gbtn {
+  width: 100%;
+  height: 56px;
+  margin-top: 2px;
+  border-radius: 18px;
+  background: var(--metal);
+  color: #fff;
+  font-weight: 600;
+  font-size: 17px;
+  transition:
+    transform 0.25s var(--ease),
+    filter 0.2s;
+}
+.gbtn:active {
+  transform: scale(0.97);
+  transition-duration: 0.1s;
+}
+.gbtn:disabled {
+  filter: saturate(0.5) brightness(0.85);
+  cursor: progress;
+}
+.gbox.bad {
+  animation: shake 0.45s;
+}
+.gfoot {
+  margin-top: 10px;
+  width: 110px;
+  aspect-ratio: 520/177;
+  background: url("/os-app/img/d5fd595e8e.png") center/contain no-repeat;
+}
+.gbox > .gfoot {
+  --o: 0.5;
+}
+
+/* ---------- meni naloga (klik na logo gore desno) ---------- */
+.top .who {
+  cursor: pointer;
+  transition:
+    background-color 0.2s,
+    border-color 0.2s;
+}
+.top .who:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+.acct {
+  position: fixed;
+  z-index: 70;
+  min-width: 220px;
+  padding: 6px;
+  border-radius: 20px;
+  background: rgba(35, 35, 35, 0.97);
+  border: 1px solid rgba(220, 217, 211, 0.2);
+  box-shadow: 0 30px 60px -20px #000;
+  transform-origin: top right;
+  animation: acctIn 0.22s var(--ease);
+}
+@keyframes acctIn {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(-4px);
+  }
+}
+.acct .an {
+  padding: 10px 14px 8px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.acct .an b {
+  display: block;
+  color: var(--cream);
+  font-size: 16px;
+  font-weight: 500;
+}
+.acct button {
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: 14px;
+  text-align: left;
+  font-size: 15px;
+  color: var(--muted);
+  border-top: 1px solid var(--line);
+}
+.acct button:hover {
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--cream);
+}
+
+/* ---------- naslov stranice: mekano, bez lasera ---------- */
+.ew.soft {
+  animation: softIn 0.6s var(--ease) both;
+}
+@keyframes softIn {
+  from {
+    opacity: 0;
+    transform: translateY(0.14em);
+  }
+}
+
+/* telefon: najduži meseci (Septembar, Decembar) i godina staju u karticu */
+@media (max-width: 760px) {
+  .ph-name {
+    font-size: clamp(50px, 15.5vw, 84px);
+  }
+  .ph-name .yr {
+    display: block;
+    margin: 0.12em 0 0 0.04em;
+    font-size: 0.36em;
+  }
+}
+/* nizak ekran (telefon sa otvorenom tastaturom, laptop) */
+@media (max-height: 700px) {
+  .gbox {
+    gap: 14px;
+  }
+  .gmark {
+    width: 88px;
+  }
+  .gbox h1 {
+    font-size: clamp(30px, 8vw, 38px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ew.soft,
+  .gpick.in > * {
+    animation: none;
+  }
+  .gbox.busy .gmark::after {
+    animation-duration: 2.4s;
+  }
+}
+
+/* ---------- kućica: sa bilo koje stranice pravo na Dashboard ---------- */
+.rhome {
+  order: 2;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  flex: none;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--cream);
+  transition:
+    background 0.25s,
+    border-color 0.25s,
+    transform 0.1s ease-out;
+}
+.rhome svg {
+  width: 20px;
+  height: 20px;
+  transition: transform 0.45s var(--spring);
+}
+.rhome:hover {
+  background: rgba(220, 217, 211, 0.07);
+  border-color: rgba(220, 217, 211, 0.28);
+}
+.rhome:hover svg {
+  transform: translateY(-2px);
+}
+.rhome:active {
+  transform: scale(0.94);
+}
+.rapp.guest .rhome {
+  display: none !important;
+}
+
+/* ---------- kartica: Informacioni sistem ---------- */
+.sys {
+  grid-column: 1/-1;
+  min-height: clamp(200px, 18vw, 230px);
+  --mx: 78%;
+}
+.sys .t span {
+  display: block;
+}
+.sys .net {
+  position: absolute;
+  right: clamp(56px, 8vw, 110px);
+  top: 50%;
+  width: min(46%, 420px);
+  height: auto;
+  overflow: visible;
+  transform: translateY(-50%);
+}
+.sys .lk path,
+.sys .pl path {
+  fill: none;
+}
+.sys .lk path {
+  stroke: rgba(220, 217, 211, 0.2);
+  stroke-width: 1.4;
+}
+/* puls putuje od čvora ka centru (pathLength 100, period 200: samo jedan na liniji) */
+.sys .pl path {
+  stroke: #f0eeea;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-dasharray: 5 195;
+  stroke-dashoffset: 5;
+  animation: sysflow 2.8s cubic-bezier(0.45, 0, 0.25, 1) var(--d, 0s) infinite;
+  filter: drop-shadow(0 0 4px rgba(240, 238, 234, 0.8));
+}
+@keyframes sysflow {
+  to {
+    stroke-dashoffset: -100;
+  }
+}
+.sys .nd circle {
+  fill: #202020;
+  stroke: rgba(220, 217, 211, 0.5);
+  stroke-width: 1.4;
+}
+.sys .hub {
+  fill: url(#sysHub);
+  stroke: rgba(240, 238, 234, 0.45);
+  stroke-width: 1.2;
+}
+.sys .orb {
+  fill: none;
+  stroke: rgba(220, 217, 211, 0.28);
+  stroke-width: 1;
+  stroke-dasharray: 2 6;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: sysorb 30s linear infinite;
+}
+@keyframes sysorb {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.sys:hover .nd circle {
+  stroke: rgba(240, 238, 234, 0.85);
+}
+
+/* stranica: mapa dobija ceo okvir, bez bele pozadine dok se učitava */
+.rapp.sys .vframe iframe {
+  background: #151515;
+}
+
+@media (max-width: 760px) {
+  .rhome {
+    width: 42px;
+    height: 42px;
+  }
+  .sys {
+    min-height: 250px;
+  }
+  .sys .net {
+    right: 18px;
+    top: 22px;
+    width: min(72%, 300px);
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sys .pl {
+    display: none;
+  }
+  .sys .orb {
+    animation: none;
+  }
+}
+
+/* ---------- Final Creatives: folderi iz Skeylo OS-a ---------- */
+.gfolds {
+  list-style: none;
+  margin: 0 0 clamp(34px, 4vw, 52px);
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(22px, 2.6vw, 34px) clamp(14px, 1.8vw, 24px);
+}
+.gfi {
+  min-width: 0;
+}
+.gfold {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 10.5;
+  text-align: left;
+  color: var(--cream);
+  isolation: isolate;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.6s var(--spring);
+}
+/* zadnja strana fascikle sa jezičkom */
+.gf-back {
+  position: absolute;
+  inset: 16px 0 0;
+  border-radius: 8px 26px 26px 26px;
+  background: linear-gradient(
+    170deg,
+    color-mix(in srgb, var(--fc) 34%, var(--bg-3)),
+    color-mix(in srgb, var(--fc) 18%, var(--bg-2))
+  );
+  border: 1px solid color-mix(in srgb, var(--fc) 26%, transparent);
+}
+.gf-back::before {
+  content: "";
+  position: absolute;
+  left: -1px;
+  top: -16px;
+  width: 40%;
+  height: 24px;
+  border-radius: 16px 18px 0 0;
+  background: color-mix(in srgb, var(--fc) 34%, var(--bg-3));
+  border: inherit;
+  border-bottom: 0;
+}
+/* kreative koje vire iz fascikle */
+.gf-th {
+  position: absolute;
+  inset: 30px 14% 34%;
+  z-index: 1;
+}
+.gf-th img {
+  --gfo: calc(var(--k) - (var(--n) - 1) / 2);
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: 40%;
+  aspect-ratio: 3 / 4;
+  margin-left: -20%;
+  object-fit: cover;
+  border-radius: 12px;
+  box-shadow:
+    0 14px 28px -12px #000,
+    0 0 0 1.5px rgba(240, 238, 234, 0.5);
+  transform: translateX(calc(var(--gfo) * 48%))
+    translateY(calc(var(--gfo) * var(--gfo) * 8px))
+    rotate(calc(var(--gfo) * 8deg));
+  transition: transform 0.7s var(--spring);
+}
+.gf-front {
+  position: absolute;
+  inset: 44% 0 0;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-content: end;
+  align-items: center;
+  column-gap: 12px;
+  padding: 18px 18px 20px 22px;
+  border-radius: 22px 22px 26px 26px;
+  background: linear-gradient(
+    172deg,
+    color-mix(in srgb, var(--fc) 50%, var(--bg-3)),
+    color-mix(in srgb, var(--fc) 24%, var(--bg-2)) 88%
+  );
+  border-top: 1px solid color-mix(in srgb, var(--fc) 70%, #fff 15%);
+  box-shadow:
+    0 -14px 30px -18px rgba(0, 0, 0, 0.8),
+    0 34px 70px -42px #000;
+  transform-origin: 50% 100%;
+  transition:
+    transform 0.6s var(--spring),
+    box-shadow 0.4s;
+}
+.gf-n {
+  grid-column: 1;
+  min-width: 0;
+  font-family: var(--f-display);
+  font-size: clamp(22px, 1.9vw, 27px);
+  line-height: 1.12;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 800;
+  font-style: italic;
+  letter-spacing: -0.015em;
+}
+.gf-c {
+  grid-column: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  font-size: 13.5px;
+  color: color-mix(in srgb, var(--cream) 72%, transparent);
+}
+.gf-c .scm {
+  position: static;
+  margin: 0;
+}
+.gf-go {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.22);
+  transition:
+    transform 0.5s var(--spring),
+    background 0.3s;
+}
+.gf-go svg {
+  width: 18px;
+  height: 18px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .gfold:hover {
+    transform: translateY(-6px);
+  }
+  .gfold:hover .gf-front {
+    transform: perspective(800px) rotateX(-12deg);
+    box-shadow:
+      0 -14px 30px -18px rgba(0, 0, 0, 0.8),
+      0 50px 80px -40px #000,
+      0 0 70px -30px var(--fc);
+  }
+  .gfold:hover .gf-th img {
+    transform: translateX(calc(var(--gfo) * 60%))
+      translateY(calc(var(--gfo) * var(--gfo) * 8px - 12px))
+      rotate(calc(var(--gfo) * 11deg));
+  }
+  .gfold:hover .gf-go {
+    transform: translateX(3px);
+    background: color-mix(in srgb, var(--fc) 45%, transparent);
+  }
+}
+.gfold:active .gf-front {
+  transform: perspective(800px) rotateX(-5deg) scale(0.99);
+}
+.gfold:focus-visible {
+  outline: 2px solid var(--fc);
+  outline-offset: 6px;
+  border-radius: 26px;
+}
+.gsec {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 0 0 clamp(18px, 2vw, 26px);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+.gsec i {
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+.v-gal.enter .gfi,
+.v-gal.enter .gsec {
+  animation: gin 0.9s var(--ease) both;
+  animation-delay: calc(0.25s + var(--i) * 0.09s);
+}
+/* otvoren folder: naslov = ime foldera, ispod period i broj kreativa */
+.v-gal.infold .rhead {
+  margin-bottom: 12px;
+}
+.gfk {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 clamp(26px, 3vw, 40px);
+  color: var(--muted);
+  font-size: 15px;
+}
+.gfk i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--fc);
+  box-shadow: 0 0 14px var(--fc);
+}
+.v-gal.enter .gfk {
+  animation: tlin 0.8s var(--ease) both;
+  animation-delay: 0.45s;
+}
+@media (max-width: 760px) {
+  .gfolds {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px 12px;
+  }
+  .gfold {
+    aspect-ratio: 6 / 5;
+  }
+  .gf-back {
+    inset: 12px 0 0;
+    border-radius: 6px 20px 20px 20px;
+  }
+  .gf-back::before {
+    top: -12px;
+    height: 18px;
+    border-radius: 12px 14px 0 0;
+  }
+  .gf-th {
+    inset: 22px 8% 38%;
+  }
+  .gf-front {
+    inset: 47% 0 0;
+    padding: 12px 14px 14px;
+    border-radius: 18px 18px 20px 20px;
+  }
+  .gf-n {
+    font-size: 19px;
+  }
+  .gf-c {
+    font-size: 12px;
+  }
+  .gf-go {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gf-th img,
+  .gf-front,
+  .gfold {
+    transition: none;
+  }
+}
+
+/* sklonjen dashboard (dok je otvorena stranica): bez preračuna stilova za njegove ambijent petlje */
+.page.away {
+  content-visibility: hidden;
+}

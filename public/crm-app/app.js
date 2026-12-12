@@ -1,26 +1,61 @@
 /* =========================================================
    KLIJENT: jedino mesto koje se menja za novog klijenta
+   Isti app.js služi sve klijente; bira se po <html data-client> (/crm/ils, /crm/neto).
+   Boje i font su u CSS-u: ILS = public/crm-app/*.css, Neto = public/crm-app/neto/*.css,
+   generisano iz ILS fajlova (node scripts/crm-theme.mjs).
    ========================================================= */
-const CLIENT = {
-  id: "ils",
-  name: "Infinity Laser Studio",
-  short: "Infinity Laser",
-  knot: "/crm-app/img/ils-knot.webp", // logo klijenta (PNG/WebP sa providnom pozadinom)
-  privacyPass: null, // šifru za Privacy proverava server (/crm/privacy, env CRM_PRIVACY_PASSWORD)
-  data: "supabase", // pravi izveštaji, skripte i kreative iz Skeylo OS-a; crm-db.js posle prijave zove SkeyloCRM.connect
-  user: null, // ko piše komentare; postavlja ga SkeyloCRM.connect posle prijave
-  loomEmbed: true, // Loom se pušta u stranici
-  pages: {
-    // "reporting", "creative-inspection", "creatives", "organisation", "privacy" i "sistem" su ugrađeni ispod; ostalo: link ka stranici kad bude gotova (null = "stiže uskoro")
-    reporting: null,
-    "creative-inspection": null,
-    creatives: null,
-    organisation: null,
-    general: null,
-    privacy: null,
+const CLIENTS = {
+  ils: {
+    id: "ils",
+    name: "Infinity Laser Studio",
+    short: "Infinity Laser",
+    knot: "/crm-app/img/ils-knot.webp", // logo klijenta (PNG/WebP sa providnom pozadinom)
+    sistem: true, // kartica "Informacioni sistem" (/ils/sistem)
+    // boje koje crta canvas (pozadinski lukovi, varnice, orbita); CSS boje su u app.css
+    tint: {
+      arc: "227,169,174",
+      arcHi: "240,196,200",
+      hi: "251,228,223",
+      spark: "251,214,206",
+      bg2: "#1c0f15",
+    },
   },
-  chart: [18, 24, 21, 33, 29, 41, 38, 52, 47, 61, 58, 74, 70, 88], // samo oblik linije na Reporting kartici (dekoracija)
+  neto: {
+    id: "QYyfu7IsBDDw5UHvHvxE", // id klijenta u Skeylo OS-u ("Neto Diskont")
+    name: "Neto Market",
+    short: "Neto",
+    knot: "/crm-app/img/neto.svg",
+    knotMask: "/crm-app/img/neto-mask.svg", // oblik za sjaj i veliki vodeni žig (slova izrezana)
+    sistem: false,
+    tint: {
+      arc: "241,84,78",
+      arcHi: "222,219,214",
+      hi: "240,238,234",
+      spark: "233,230,224",
+      bg2: "#1a1a1a",
+    },
+  },
 };
+const CLIENT = Object.assign(
+  {
+    privacyPass: null, // šifru za Privacy proverava server (/crm/privacy, env CRM_PRIVACY_PASSWORD)
+    data: "supabase", // pravi izveštaji, skripte i kreative iz Skeylo OS-a; crm-db.js posle prijave zove SkeyloCRM.connect
+    user: null, // ko piše komentare; postavlja ga SkeyloCRM.connect posle prijave
+    loomEmbed: true, // Loom se pušta u stranici
+    pages: {
+      // "reporting", "creative-inspection", "creatives", "organisation", "privacy" i "sistem" su ugrađeni ispod; ostalo: link ka stranici kad bude gotova (null = "stiže uskoro")
+      reporting: null,
+      "creative-inspection": null,
+      creatives: null,
+      organisation: null,
+      general: null,
+      privacy: null,
+    },
+    chart: [18, 24, 21, 33, 29, 41, 38, 52, 47, 61, 58, 74, 70, 88], // samo oblik linije na Reporting kartici (dekoracija)
+  },
+  CLIENTS[document.documentElement.dataset.client] || CLIENTS.ils,
+);
+const TINT = CLIENT.tint;
 const SKEYLO_WM = "/os-app/img/d5fd595e8e.png",
   SKEYLO_ICON = "/os-app/img/e20eeaf7f1.png";
 const CRM_MEDIA = {}; // samo demo kreative u pregledu (ime fajla → adresa); pravi fajlovi stižu iz Skeylo OS-a
@@ -43,7 +78,8 @@ document.title = CLIENT.name + " · Skeylo";
 $("#knotImg").src = CLIENT.knot;
 $("#whoImg").src = CLIENT.knot;
 $("#whoName").textContent = CLIENT.short || CLIENT.name;
-R.setProperty("--knot", `url("${CLIENT.knot}")`);
+R.setProperty("--knot", `url("${CLIENT.knotMask || CLIENT.knot}")`);
+if (!CLIENT.sistem) $("#dash .card.sys")?.remove();
 R.setProperty("--wm", `url("${SKEYLO_WM}")`);
 R.setProperty("--ski", `url("${SKEYLO_ICON}")`);
 
@@ -88,15 +124,15 @@ if (fine) {
         cy = a.cy * H,
         Rr = a.R * m;
       const g = x.createRadialGradient(cx, cy, Rr * 0.92, cx, cy, Rr * 1.08);
-      g.addColorStop(0, "rgba(227,169,174,0)");
-      g.addColorStop(0.5, `rgba(240,196,200,${a.o})`);
-      g.addColorStop(1, "rgba(227,169,174,0)");
+      g.addColorStop(0, `rgba(${TINT.arc},0)`);
+      g.addColorStop(0.5, `rgba(${TINT.arcHi},${a.o})`);
+      g.addColorStop(1, `rgba(${TINT.arc},0)`);
       x.strokeStyle = g;
       x.lineWidth = Rr * 0.16;
       x.beginPath();
       x.arc(cx, cy, Rr, 0, Math.PI * 2);
       x.stroke();
-      x.strokeStyle = `rgba(251,228,223,${a.o * 1.6})`;
+      x.strokeStyle = `rgba(${TINT.hi},${a.o * 1.6})`;
       x.lineWidth = a.w;
       x.beginPath();
       x.arc(cx, cy, Rr, 0, Math.PI * 2);
@@ -105,7 +141,7 @@ if (fine) {
     const n = Math.round(Math.min(90, (W * H) / 16000));
     for (let i = 0; i < n; i++) {
       const a = 0.25 + 0.35 * Math.sin(Math.random() * 6.28);
-      x.fillStyle = `rgba(251,228,223,${Math.max(0, a).toFixed(3)})`;
+      x.fillStyle = `rgba(${TINT.hi},${Math.max(0, a).toFixed(3)})`;
       x.beginPath();
       x.arc(
         Math.random() * W,
@@ -219,7 +255,7 @@ const FX = (function () {
             ? "255,246,236"
             : hot
               ? "255,160,70"
-              : "251,214,206",
+              : TINT.spark,
       });
     }
   }
@@ -407,7 +443,7 @@ const EMB = (function () {
         l: 1,
         d: 0.012 + Math.random() * 0.02,
         r: 1 + Math.random() * 2.6,
-        c: i % 3 ? "251,228,223" : "255,160,70",
+        c: i % 3 ? TINT.hi : "255,160,70",
       });
     }
   }
@@ -456,9 +492,9 @@ const EMB = (function () {
     x.save();
     x.lineWidth = 1.2;
     const g = x.createLinearGradient(0, C * 0.3, C, C * 0.7);
-    g.addColorStop(0, "rgba(251,228,223,0)");
-    g.addColorStop(0.5, `rgba(251,228,223,${front ? 0.55 : 0.18})`);
-    g.addColorStop(1, "rgba(251,228,223,0)");
+    g.addColorStop(0, `rgba(${TINT.hi},0)`);
+    g.addColorStop(0.5, `rgba(${TINT.hi},${front ? 0.55 : 0.18})`);
+    g.addColorStop(1, `rgba(${TINT.hi},0)`);
     x.strokeStyle = g;
     x.beginPath();
     const a0 = front ? 0 : Math.PI,
@@ -474,7 +510,7 @@ const EMB = (function () {
             (performance.now() / 2600 + k / 6) * 6.283 * (k % 2 ? 1 : -0.7),
           p = P(a);
         if (p.z > 0 === front) {
-          x.fillStyle = `rgba(251,228,223,${(0.25 + 0.4 * Math.abs(p.z)).toFixed(3)})`;
+          x.fillStyle = `rgba(${TINT.hi},${(0.25 + 0.4 * Math.abs(p.z)).toFixed(3)})`;
           x.beginPath();
           x.arc(p.x, p.y, 1.6 + p.z * 0.8, 0, 6.283);
           x.fill();
@@ -2951,7 +2987,7 @@ p{line-height:1.65;margin:0}
     if (GUEST) return { sec: "org", v: "day", oid: GUEST, guest: true };
     const p = location.hash.replace(/^#/, "").split(".");
     if (p[0] === "privacy") return { sec: "pv", v: "list" };
-    if (p[0] === "sistem") return { sec: "sys", v: "list" };
+    if (p[0] === "sistem" && CLIENT.sistem) return { sec: "sys", v: "list" };
     if (p[0] === "organisation")
       return p[1]
         ? { sec: "org", v: "day", oid: p.slice(1).join(".") }
@@ -3222,7 +3258,7 @@ p{line-height:1.65;margin:0}
       cs = getComputedStyle(b);
     let col = cs.backgroundColor;
     if (!col || col === "transparent" || /rgba\(0, 0, 0, 0\)/.test(col))
-      col = "#1c0f15";
+      col = TINT.bg2;
     return {
       img: cs.backgroundImage,
       col,
@@ -3314,7 +3350,7 @@ p{line-height:1.65;margin:0}
       height: "100vh",
       borderRadius: "0px",
       backgroundImage: "none",
-      backgroundColor: "#1c0f15",
+      backgroundColor: TINT.bg2,
     });
     void pane.offsetWidth;
     pane.style.transition = "opacity .1s ease";

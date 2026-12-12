@@ -10,17 +10,33 @@
   const E = window.OS_ENV || {};
   const MT = window.CRM_T || ((ms) => ms),
     MLAG = window.CRM_LAG || ((ms) => ms);
-  /* klijenti u izboru na ulazu; novi klijent = novi red ovde + njegov CLIENT i boje u app.js */
+  /* klijenti: svaki ima svoju adresu (/crm/ils, /crm/neto) i na ulazu vidi samo sebe.
+     Novi klijent = red ovde + CLIENTS u app.js + ključ u src/lib/crm-clients.ts + tema (scripts/crm-theme.mjs).
+     id = ključ za prijavu (CRM_PASSWORD_<ID>), os = id klijenta u Skeylo OS-u */
   const CLIENTS = [
     {
       id: "ils",
+      os: "ils",
       name: "Infinity Laser Studio",
       place: "Novi Sad · Sombor",
       logo: "/crm-app/img/ils-knot.webp",
     },
-  ];
-  const APP_CLIENT = document.documentElement.dataset.client;
+    {
+      id: "neto",
+      os: "QYyfu7IsBDDw5UHvHvxE",
+      name: "Neto Market",
+      place: "Novi Sad",
+      logo: "/crm-app/img/neto.svg",
+    },
+  ].filter((c) => c.id === (document.documentElement.dataset.client || "ils"));
+  const APP_CLIENT = CLIENTS[0].id,
+    APP_OS = CLIENTS[0].os;
   let CLIENT_ID = APP_CLIENT;
+  // sesija po klijentu; ključevi su oni koje su ILS i stara laka Neto aplikacija već koristile,
+  // pa niko ne mora ponovo da se prijavi
+  const AUTH_KEY =
+    { ils: "skeylo-crm-auth", neto: "skeylo-crm-neto-auth" }[APP_CLIENT] ||
+    "skeylo-crm-auth-" + APP_CLIENT;
   const NAME_KEY = "skeylo-crm-name";
   const COLS = [
     "items",
@@ -35,7 +51,7 @@
   const sb = supabase.createClient(E.url, E.key, {
     db: { schema: "os" },
     auth: {
-      storageKey: "skeylo-crm-auth",
+      storageKey: AUTH_KEY,
       persistSession: true,
       autoRefreshToken: true,
     },
@@ -331,7 +347,7 @@
         close();
         await sb.auth.signOut().catch(() => {});
         try {
-          sessionStorage.removeItem("skeylo-crm-priv-" + CLIENT_ID);
+          sessionStorage.removeItem("skeylo-crm-priv-" + APP_OS);
         } catch (e) {}
         location.replace(location.pathname);
       };
@@ -354,7 +370,7 @@
     if (!data.session) return null;
     const { data: me, error } = await sb.rpc("crm_me");
     if (error || !me) return null;
-    if (me.clientId !== APP_CLIENT) {
+    if (me.clientId !== APP_OS) {
       await sb.auth.signOut().catch(() => {});
       return null;
     }
@@ -701,7 +717,7 @@
     }
     let hasSaved = false;
     try {
-      hasSaved = !!localStorage.getItem("skeylo-crm-auth");
+      hasSaved = !!localStorage.getItem(AUTH_KEY);
     } catch (e) {}
     let me = hasSaved ? await whoAmI().catch(() => null) : null;
     if (!me) {

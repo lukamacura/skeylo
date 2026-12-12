@@ -31,6 +31,8 @@ const nextConfig: NextConfig = {
     return [
       // Zakazivanje je bilo na /poziv pre nego što je preimenovano u sastanak.
       { source: "/poziv", destination: "/sastanak", permanent: false },
+      // CRM Infinity Laser-a je sa /crm prešao na /crm/ils; stari linkovi (i #… u njima) i dalje rade.
+      { source: "/crm", destination: "/crm/ils", permanent: false },
       // Neto ponude su bile na /bojan i /bojan/redizajn.
       {
         source: "/bojan/:path*",
@@ -43,10 +45,10 @@ const nextConfig: NextConfig = {
     return [
       // Skeylo OS je samostalna aplikacija u public/os-app (hash rute).
       { source: "/os", destination: "/os-app/index.html" },
-      // CRM klijenta (Infinity Laser) čita iste podatke iz OS-a; linkovi su /crm#...
-      { source: "/crm", destination: "/crm-app/index.html" },
-      // Neto CRM: laka aplikacija u public/crm-neto, isti podaci i iste hash rute kao /crm.
-      { source: "/crm/neto", destination: "/crm-neto/index.html" },
+      // CRM klijenata čita iste podatke iz OS-a. Isti app.js, svaki klijent svoja adresa i tema:
+      // Infinity Laser = public/crm-app, Neto = public/crm-app/neto (scripts/crm-theme.mjs).
+      { source: "/crm/ils", destination: "/crm-app/index.html" },
+      { source: "/crm/neto", destination: "/crm-app/neto/index.html" },
       // Upload-ovi iz OS-a: app.js ih čuva kao "/_blob/<id>".
       ...(supabaseUrl
         ? [

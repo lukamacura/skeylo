@@ -128,7 +128,7 @@
     }
   }
   for (const s of document.styleSheets)
-    if (/\/crm-app\/(app|shell)\.css/.test(s.href || ""))
+    if (/\/crm-app\/(?:neto\/)?(app|shell)\.css/.test(s.href || ""))
       try {
         walk(s.cssRules);
       } catch (e) {}

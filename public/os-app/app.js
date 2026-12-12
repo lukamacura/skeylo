@@ -11140,6 +11140,13 @@
   const CRM_BASE =
     location.origin +
     "/crm"; /* adresa klijentskog CRM-a (klijent može imati svoj: clients.crmUrl) */
+  /* svaki klijent ima svoj CRM: /crm/ils, /crm/neto (vidi src/lib/crm-clients.ts) */
+  const CRM_PATHS = { ils: "/crm/ils", QYyfu7IsBDDw5UHvHvxE: "/crm/neto" };
+  const crmBaseOf = (c) =>
+    String(
+      c.crmUrl ||
+        (CRM_PATHS[c.id] ? location.origin + CRM_PATHS[c.id] : CRM_BASE),
+    ).replace(/#.*$/, "");
   const FC_EXT = {
     "video/mp4": "mp4",
     "video/webm": "webm",
@@ -11381,7 +11388,7 @@
   function fcLinkOf(it, fid) {
     const c = S.clients.find((x) => x.id === it.clientId) || {};
     return (
-      String(c.crmUrl || CRM_BASE).replace(/#.*$/, "") +
+      crmBaseOf(c) +
       "#creatives." +
       encodeURIComponent(it.id) +
       (fid ? ".~" + encodeURIComponent(fid) : "")
@@ -14556,7 +14563,7 @@
       if (!id) return;
       const c = S.clients.find((x) => x.id === cid) || {},
         url =
-          String(c.crmUrl || CRM_BASE).replace(/#.*$/, "") +
+          crmBaseOf(c) +
           "#raspored." +
           encodeURIComponent(
             id,
