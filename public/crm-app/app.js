@@ -1190,6 +1190,10 @@ $$("#dash .card").forEach((c) =>
       RP.openSYS(c);
       return;
     }
+    if (c.dataset.page === "general") {
+      RP.openGN(c);
+      return;
+    }
     openPage(c);
   }),
 );
@@ -2527,6 +2531,15 @@ p{line-height:1.65;margin:0}
     resSeen: new Set(),
     shown: new Set(),
     burnt: new Set(),
+    /* General: folderi i fajlovi iz OS General-a perioda (od decembra 2026), RPC crm_general */
+    gnReady: false,
+    gnErr: null,
+    gnRows: null,
+    gnAt: 0,
+    GP: new Map(),
+    GCR: new Map(),
+    gnPeriods: [],
+    gnLatest: null,
   };
   const RAW = {
       items: null,
@@ -2567,9 +2580,16 @@ p{line-height:1.65;margin:0}
       crKnown: null,
       crVer: null,
       oKnown: null,
+      gnReady: false,
+      gnErr: null,
+      gnRows: null,
+      gnAt: 0,
     });
     unsub = src.subscribe(onData, onErr);
     paint("enter");
+    // General se učita u pozadini, da kartica odmah ima sadržaj
+    if (typeof src.general === "function")
+      setTimeout(() => SRC === src && loadGeneral(), 1200);
   }
   function onErr(k, e) {
     if (typeof k !== "string") {
@@ -2798,6 +2818,7 @@ p{line-height:1.65;margin:0}
       known: repOk ? new Set(R.keys()) : ST.known,
       latest: curPeriod(periods),
     });
+    buildGen();
     if (crAdded.length) {
       crAdded.forEach((id) => {
         ST.crFresh.add(id);
@@ -2913,11 +2934,10 @@ p{line-height:1.65;margin:0}
         return;
       }
       if (
-        cur.sec === "cr" &&
+        isGal(cur.sec) &&
         cur.v === "gallery" &&
-        ST.crReady &&
-        !ST.crErr &&
-        ST.P.get(cur.pid) &&
+        galReady() &&
+        PS().get(cur.pid) &&
         rmain.querySelector(".v-gal")
       ) {
         updGallery();
@@ -2944,7 +2964,7 @@ p{line-height:1.65;margin:0}
     }
     render(cur, kind === "enter" ? "enter" : "update");
     if (lovRid && !ST.R.get(lovRid)) goBack();
-    if (cur.sec === "cr") pendingTheater();
+    if (isGal(cur.sec)) pendingTheater();
   }
 
   /* ---------- rute (samo location.hash) ---------- */
@@ -2964,8 +2984,13 @@ p{line-height:1.65;margin:0}
       return ["creative", r.pid, r.v === "script" ? r.sid : null]
         .filter(Boolean)
         .join(".");
-    if (r.sec === "cr")
-      return ["creatives", r.pid, r.fid ? "~" + r.fid : null, r.cid]
+    if (isGal(r.sec))
+      return [
+        r.sec === "gn" ? "general" : "creatives",
+        r.pid,
+        r.fid ? "~" + r.fid : null,
+        r.cid,
+      ]
         .filter(Boolean)
         .join(".");
     if (r.sec === "pv") return "privacy";
@@ -2992,12 +3017,13 @@ p{line-height:1.65;margin:0}
       return p[1]
         ? { sec: "org", v: "day", oid: p.slice(1).join(".") }
         : { sec: "org", v: "list" };
-    if (p[0] === "creatives") {
-      if (!p[1]) return { sec: "cr", v: "periods" };
-      /* creatives.{period}.~{folder}.{kreativa} */
+    if (p[0] === "creatives" || p[0] === "general") {
+      const sec = p[0] === "general" ? "gn" : "cr";
+      if (!p[1]) return { sec, v: "periods" };
+      /* creatives.{period}.~{folder}.{kreativa} · general.{period}.~{folder}.{fajl} */
       const f = p[2] && p[2][0] === "~" ? p[2].slice(1) || null : null;
       return {
-        sec: "cr",
+        sec,
         v: "gallery",
         pid: p[1],
         fid: f,
@@ -3040,7 +3066,10 @@ p{line-height:1.65;margin:0}
             : r.v === "periods"
               ? "p:" + r.sec
               : r.v === "gallery"
-                ? "g:" + r.pid + (r.fid ? ":" + r.fid : "")
+                ? "g:" +
+                  (r.sec === "gn" ? "n:" : "") +
+                  r.pid +
+                  (r.fid ? ":" + r.fid : "")
                 : r.v === "types"
                   ? "t:" + r.pid
                   : r.v === "scripts"
@@ -3063,7 +3092,7 @@ p{line-height:1.65;margin:0}
             ? 1
             : r.v === "gallery"
               ? r.fid
-                ? 2 + Math.max(1, trailOf(ST.P.get(r.pid), r.fid).length)
+                ? 2 + Math.max(1, trailOf(PS(r.sec).get(r.pid), r.fid).length)
                 : 2
               : r.v === "types" || r.v === "scripts"
                 ? 2
@@ -3081,18 +3110,18 @@ p{line-height:1.65;margin:0}
         : r.v === "scripts"
           ? { sec: "ci", v: "periods" }
           : { v: "dash" };
-    if (r.sec === "cr")
+    if (isGal(r.sec))
       return r.v === "gallery" && r.cid
-        ? { sec: "cr", v: "gallery", pid: r.pid, fid: r.fid }
+        ? { sec: r.sec, v: "gallery", pid: r.pid, fid: r.fid }
         : r.v === "gallery" && r.fid
           ? {
-              sec: "cr",
+              sec: r.sec,
               v: "gallery",
               pid: r.pid,
-              fid: upOf(ST.P.get(r.pid), r.fid),
+              fid: upOf(PS(r.sec).get(r.pid), r.fid),
             }
           : r.v === "gallery"
-            ? { sec: "cr", v: "periods" }
+            ? { sec: r.sec, v: "periods" }
             : { v: "dash" };
     return r.v === "list" && r.rid
       ? { sec: "rep", v: "list", pid: r.pid, type: r.type }
@@ -3451,6 +3480,7 @@ p{line-height:1.65;margin:0}
       "ci-script",
       "cr",
       "cr-gal",
+      "gn",
       "org",
       "pv",
     );
@@ -3511,13 +3541,14 @@ p{line-height:1.65;margin:0}
     }
     showApp();
     resetCompose(true);
-    document.title = `${r.sec === "pv" ? "Privacy" : r.sec === "sys" ? "Informacioni sistem" : r.sec === "org" ? "Raspored snimanja" : r.sec === "ci" ? "Creative Inspection" : r.sec === "cr" ? "Final Creatives" : "Reporting Dashboard"} · ${CLIENT.short || CLIENT.name}`;
+    document.title = `${r.sec === "pv" ? "Privacy" : r.sec === "sys" ? "Informacioni sistem" : r.sec === "org" ? "Raspored snimanja" : r.sec === "ci" ? "Creative Inspection" : r.sec === "cr" ? "Final Creatives" : r.sec === "gn" ? "General" : "Reporting Dashboard"} · ${CLIENT.short || CLIENT.name}`;
     rmain.querySelectorAll(".card").forEach(disarmCard);
     etchTok++;
     rapp.classList.toggle("viewing", isViewer(r) || r.sec === "sys");
     rapp.classList.toggle("ci", r.sec === "ci");
     rapp.classList.toggle("ci-script", r.v === "script");
-    rapp.classList.toggle("cr", r.sec === "cr");
+    rapp.classList.toggle("cr", isGal(r.sec));
+    rapp.classList.toggle("gn", r.sec === "gn");
     rapp.classList.toggle("cr-gal", r.v === "gallery");
     rapp.classList.toggle("org", r.sec === "org");
     rapp.classList.toggle("pv", r.sec === "pv");
@@ -3540,6 +3571,18 @@ p{line-height:1.65;margin:0}
         rmain.innerHTML = stateHTML("Učitavam raspored…", true);
       else if (r.v === "list") vOrg(mode);
       else vOrgDay(r.oid, mode);
+    } else if (r.sec === "gn") {
+      loadGeneral();
+      if (ST.gnErr)
+        rmain.innerHTML = stateHTML("General trenutno nije dostupan.");
+      else if (!ST.gnReady) rmain.innerHTML = stateHTML("Učitavam…", true);
+      else if (r.v === "periods") vPeriods(mode, "gn");
+      else {
+        const P = ST.GP.get(r.pid);
+        if (!P)
+          rmain.innerHTML = stateHTML("Ovaj period ne postoji.", false, true);
+        else vGallery(P, mode);
+      }
     } else if (r.sec === "cr") {
       if (ST.crErr)
         rmain.innerHTML = stateHTML("Kreative trenutno nisu dostupne.");
@@ -3593,7 +3636,7 @@ p{line-height:1.65;margin:0}
     topShadow();
   }
   function setTop(r) {
-    const P = r.pid && ST.P.get(r.pid);
+    const P = r.pid && PS(r.sec).get(r.pid);
     $("#rbackLbl").textContent =
       r.sec === "pv" || r.sec === "sys"
         ? "Dashboard"
@@ -3601,7 +3644,7 @@ p{line-height:1.65;margin:0}
           ? r.v === "day"
             ? "Raspored"
             : "Dashboard"
-          : r.sec === "cr"
+          : isGal(r.sec)
             ? r.v === "periods"
               ? "Dashboard"
               : r.fid && folderOf(P, r.fid)
@@ -3686,7 +3729,9 @@ p{line-height:1.65;margin:0}
   /* periodi: aktuelni mesec + raniji periodi na šini (isto za Reporting i Creative Inspection) */
   function vPeriods(mode, sec) {
     const en = mode === "enter",
-      L = ST.latest,
+      gn = sec === "gn",
+      L = gn ? ST.gnLatest : ST.latest,
+      PM = gn ? ST.GP : ST.P,
       ci = sec === "ci",
       cr = sec === "cr";
     const head = headHTML(
@@ -3694,16 +3739,20 @@ p{line-height:1.65;margin:0}
         ? [[{ t: "Creative" }], [{ t: "Inspection", em: true }]]
         : cr
           ? [[{ t: "Final" }], [{ t: "Creatives", em: true }]]
-          : [[{ t: "Reporting" }], [{ t: "Dashboard", em: true }]],
+          : gn
+            ? [[{ t: "General", em: true }]]
+            : [[{ t: "Reporting" }], [{ t: "Dashboard", em: true }]],
       mode,
     );
     if (!L) {
-      rmain.innerHTML = `<section class="v-periods">${head}<div class="rempty"><span class="ric" aria-hidden="true">${ci ? I_PEN : cr ? I_FILM : I_DOC}</span><h2>${ci ? "Još nema skripti" : cr ? "Još nema kreativa" : "Još nema izveštaja"}</h2></div></section>`;
+      rmain.innerHTML = `<section class="v-periods">${head}<div class="rempty"><span class="ric" aria-hidden="true">${ci ? I_PEN : cr ? I_FILM : I_DOC}</span><h2>${ci ? "Još nema skripti" : cr ? "Još nema kreativa" : gn ? "Još nema fajlova" : "Još nema izveštaja"}</h2></div></section>`;
       after(mode);
       return;
     }
-    const others = ST.periods.filter((p) => p !== L).reverse();
-    rmain.innerHTML = `<section class="v-periods">${head}${heroHTML(ST.P.get(L.id), mode)}${others.length ? `<div class="arch${en ? " enter" : ""}" style="--n:${others.length}"><div class="arail"><i class="rail" aria-hidden="true"></i><i class="beam" aria-hidden="true"></i><ol class="alist" aria-label="Ostali periodi">${others.map((it, i) => rowHTML(ST.P.get(it.id), i, sec)).join("")}</ol></div></div>` : ""}</section>`;
+    const others = (gn ? ST.gnPeriods : ST.periods)
+      .filter((p) => p !== L)
+      .reverse();
+    rmain.innerHTML = `<section class="v-periods">${head}${heroHTML(PM.get(L.id), mode)}${others.length ? `<div class="arch${en ? " enter" : ""}" style="--n:${others.length}"><div class="arail"><i class="rail" aria-hidden="true"></i><i class="beam" aria-hidden="true"></i><ol class="alist" aria-label="Ostali periodi">${others.map((it, i) => rowHTML(PM.get(it.id), i, sec)).join("")}</ol></div></div>` : ""}</section>`;
     after(mode);
   }
   function heroHTML(P, mode) {
@@ -4731,7 +4780,10 @@ p{line-height:1.65;margin:0}
     return f.w && f.h ? f.w / f.h : kindOf(c) === "video" ? 9 / 16 : 4 / 5;
   };
   const posterOf = (c) =>
-    srcOf(c.poster) || (kindOf(c) !== "video" ? srcOf((c.files || [])[0]) : "");
+    srcOf(c.poster) ||
+    (kindOf(c) !== "video" && kindOf(c) !== "doc"
+      ? srcOf((c.files || [])[0])
+      : "");
   const filesSig = (c) =>
     (c.files || []).map(srcOf).join("|") + "#" + srcOf(c.poster);
   const fmtT = (s) => {
@@ -4813,11 +4865,151 @@ p{line-height:1.65;margin:0}
     fid: fidOf(ST.P.get(c.monthId), c),
     cid: c.id,
   });
+  /* General (OS → period → General): folderi i fajlovi perioda od decembra 2026 (RPC
+     crm_general), u istoj galeriji i pozornici kao Final Creatives; fajl je "kreativa"
+     sa jednim fajlom, a pdf, xlsx… (kind "doc") se otvaraju u novoj kartici */
+  const isGal = (s) => s === "cr" || s === "gn";
+  const PS = (s) => ((s || cur.sec) === "gn" ? ST.GP : ST.P);
+  const CRS = () => (cur.sec === "gn" ? ST.GCR : ST.CR);
+  const galReady = () =>
+    cur.sec === "gn" ? ST.gnReady && !ST.gnErr : ST.crReady && !ST.crErr;
+  const many = (n) =>
+    cur.sec === "gn"
+      ? `${n} ${pl(n, "fajl", "fajla", "fajlova")}`
+      : `${n} ${pl(n, "kreativa", "kreative", "kreativa")}`;
+  const extOf = (c) =>
+    (/\.([a-z0-9]{1,5})$/i.exec(c.title || "") || [])[1] || "fajl";
+  function buildGen() {
+    const rows = ST.gnRows;
+    if (!rows) return;
+    const F = new Map(),
+      GP = new Map(),
+      GCR = new Map();
+    rows.forEach((r) => {
+      if (r && r.col === "noteFolders" && r.data) F.set(r.id, r.data);
+    });
+    // folder u stranici (pageId) i sve ispod njega se ne vidi (stranice nisu u CRM-u)
+    const hid = (id, n) => {
+      const f = F.get(id);
+      return (
+        !!f &&
+        (n || 0) < 64 &&
+        (!!f.pageId || (!!f.folderId && hid(f.folderId, (n || 0) + 1)))
+      );
+    };
+    // samo meseci od decembra 2026 (isto filtrira i crm_general na serveru)
+    const GEN_FROM = 202612,
+      ok = (it) =>
+        it.type === "month" &&
+        Number(it.year) * 100 + Number(it.month) >= GEN_FROM;
+    ST.periods.filter(ok).forEach((it) => {
+      const fs = [],
+        cs = [];
+      F.forEach((f, id) => {
+        if (f.spaceId === it.id && !hid(id))
+          fs.push({
+            id,
+            name: f.name,
+            color: f.color,
+            order: f.order,
+            parentId: f.folderId || null,
+          });
+      });
+      rows.forEach((r) => {
+        const d = r && r.col === "files" && r.data;
+        if (
+          !d ||
+          d.spaceId !== it.id ||
+          !d.url ||
+          (d.folderId && hid(d.folderId))
+        )
+          return;
+        const mime = d.type || "",
+          c = {
+            id: r.id,
+            monthId: it.id,
+            title: d.name || "Fajl",
+            folderId: d.folderId || null,
+            createdAt: d.createdAt || 0,
+            size: d.size || 0,
+            files: [
+              {
+                url: d.url,
+                type: mime,
+                name: d.name || "",
+                w: d.w,
+                h: d.h,
+                dur: d.dur,
+              },
+            ],
+            poster: d.thumb ? { url: d.thumb } : null,
+          };
+        if (!/^(image|video)\//.test(mime)) c.kind = "doc";
+        cs.push(c);
+        GCR.set(c.id, c);
+      });
+      if (!cs.length) return;
+      cs.sort(
+        (a, b) =>
+          (a.createdAt || 0) - (b.createdAt || 0) ||
+          String(a.id).localeCompare(String(b.id)),
+      );
+      GP.set(it.id, {
+        it: { ...it, fcFolders: fs },
+        idx: 0,
+        all: [],
+        creatives: cs,
+      });
+    });
+    const gl = ST.periods.filter((it) => ok(it) && GP.has(it.id));
+    gl.forEach((it, i) => (GP.get(it.id).idx = i + 1));
+    Object.assign(ST, { GP, GCR, gnPeriods: gl, gnLatest: curPeriod(gl) });
+  }
+  let gnLoading = null;
+  function loadGeneral() {
+    if (!SRC || typeof SRC.general !== "function") {
+      if (!ST.gnRows) {
+        ST.gnRows = [];
+        ST.gnReady = true;
+        buildGen();
+      }
+      return;
+    }
+    if (gnLoading || (ST.gnReady && Date.now() - ST.gnAt < 30000)) return;
+    const src = SRC,
+      first = !ST.gnReady;
+    gnLoading = Promise.resolve()
+      .then(() => src.general())
+      .then(
+        (rows) => {
+          ST.gnRows = Array.isArray(rows) ? rows : [];
+          ST.gnErr = null;
+        },
+        (e) => {
+          console.warn("[crm] general", e);
+          if (!ST.gnRows) ST.gnErr = e || { code: "error" };
+        },
+      )
+      .then(() => {
+        gnLoading = null;
+        if (SRC !== src) return;
+        ST.gnAt = Date.now();
+        ST.gnReady = true;
+        buildGen();
+        if (cur.sec === "gn") paint(first ? "enter" : "update");
+      });
+  }
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && cur.sec === "gn") loadGeneral();
+  });
   const crOfCur = () => {
-    const P = cur.pid && ST.P.get(cur.pid);
+    const P = cur.pid && PS().get(cur.pid);
     if (!P) return [];
     const c = cur.cid && P.creatives.find((x) => x.id === cur.cid);
-    return crIn(P, c ? fidOf(P, c) : cur.fid);
+    // pozornica lista samo slike i video; pdf, xlsx… se otvaraju u novoj kartici
+    return crIn(P, c ? fidOf(P, c) : cur.fid).filter(
+      (x) => kindOf(x) !== "doc",
+    );
   };
 
   /* galerija */
@@ -4852,13 +5044,13 @@ p{line-height:1.65;margin:0}
         .map((f) => ({ f, L: crDeep(P, f.id) }))
         .filter((x) => x.L.length);
     if (!L.length && !FS.length)
-      return `<div class="rempty"><span class="ric" aria-hidden="true">${I_FILM}</span><h2>${F ? "Folder je prazan" : "Kreative stižu uskoro"}</h2></div>`;
+      return `<div class="rempty"><span class="ric" aria-hidden="true">${cur.sec === "gn" ? I_DOC : I_FILM}</span><h2>${F ? "Folder je prazan" : cur.sec === "gn" ? "Još nema fajlova" : "Kreative stižu uskoro"}</h2></div>`;
     return (
       (FS.length
         ? `<ol class="gfolds">${FS.map((x, i) => gfoldHTML(x.f, x.L, i)).join("")}</ol>`
         : "") +
       (FS.length && L.length
-        ? `<div class="gsec" style="--i:${FS.length}"><span>Ostale kreative</span><i></i></div>`
+        ? `<div class="gsec" style="--i:${FS.length}"><span>${cur.sec === "gn" ? "Ostali fajlovi" : "Ostale kreative"}</span><i></i></div>`
         : "") +
       (L.length
         ? `<ol class="glist">${L.map((c, i) => gcardHTML(c, i + FS.length)).join("")}</ol>`
@@ -4868,7 +5060,7 @@ p{line-height:1.65;margin:0}
   function gfoldHTML(f, L, i) {
     const th = L.map(posterOf).filter(Boolean).slice(0, 3),
       cm = L.reduce((a, c) => a + openCC(c.id).length, 0),
-      n = `${L.length} ${pl(L.length, "kreativa", "kreative", "kreativa")}`;
+      n = many(L.length);
     return `<li class="gfi" style="--i:${i};--fc:${esc(f.color || "#d4919b")}"><button class="gfold" type="button" data-fid="${esc(f.id)}" aria-label="Folder ${esc(f.name || "Folder")}, ${n}">
       <span class="gf-back" aria-hidden="true"></span>
       <span class="gf-th" aria-hidden="true">${th.map((src, k) => `<img src="${esc(src)}" alt="" decoding="async" style="--k:${k};--n:${th.length}">`).join("")}</span>
@@ -4893,7 +5085,7 @@ p{line-height:1.65;margin:0}
         ],
         mode,
       ) +
-      `<p class="gfk"><i aria-hidden="true"></i>${[periodLabel(P.it), ...anc.map((a) => a.name || "Folder")].map(esc).join(" / ")} · ${n} ${pl(n, "kreativa", "kreative", "kreativa")}</p>`
+      `<p class="gfk"><i aria-hidden="true"></i>${[periodLabel(P.it), ...anc.map((a) => a.name || "Folder")].map(esc).join(" / ")} · ${many(n)}</p>`
     );
   }
   function gcardHTML(c, i) {
@@ -4902,7 +5094,7 @@ p{line-height:1.65;margin:0}
       p = posterOf(c),
       cm = openCC(c.id).length;
     return `<li class="gli${ST.crFresh.has(c.id) ? " fresh" : ""}" style="--i:${i}"><button class="gcard" type="button" data-crid="${esc(c.id)}" data-kind="${k}">
-      <span class="gframe">${p ? `<img class="gpos" src="${esc(p)}" alt="" decoding="async"${i > 5 ? ' loading="lazy"' : ""}>` : `<span class="gnone">${I_FILM}</span>`}${k === "video" ? `<video class="gvid" muted loop playsinline preload="none" data-src="${esc(srcOf(f))}"></video>` : ""}${k !== "image" ? `<span class="gk" aria-hidden="true">${k === "video" ? I_PLAY : I_CAR}</span>` : ""}<i class="gscan" aria-hidden="true"></i></span>
+      <span class="gframe">${p ? `<img class="gpos" src="${esc(p)}" alt="" decoding="async"${i > 5 ? ' loading="lazy"' : ""}>` : k === "doc" ? `<span class="gnone gdoc"><b>${esc(extOf(c).toUpperCase())}</b></span>` : `<span class="gnone">${I_FILM}</span>`}${k === "video" ? `<video class="gvid" muted loop playsinline preload="none" data-src="${esc(srcOf(f))}"></video>` : ""}${k === "video" || k === "carousel" ? `<span class="gk" aria-hidden="true">${k === "video" ? I_PLAY : I_CAR}</span>` : ""}<i class="gscan" aria-hidden="true"></i></span>
       <span class="gtitle">${titleWithIcon(c.title || "Kreativa", cm ? `<i class="scm" aria-label="Ima komentar">${I_MSG}</i>` : "")}</span>
     </button></li>`;
   }
@@ -4928,12 +5120,12 @@ p{line-height:1.65;margin:0}
     after(mode);
   }
   function updGallery() {
-    const P = ST.P.get(cur.pid),
+    const P = PS().get(cur.pid),
       sec = rmain.querySelector(".v-gal");
     if (!P || !sec) return;
     /* otvoren folder je obrisan u OS-u: nazad na sve kreative perioda */
     if (cur.fid && !folderOf(P, cur.fid) && !cur.cid) {
-      go({ sec: "cr", v: "gallery", pid: cur.pid });
+      go({ sec: cur.sec, v: "gallery", pid: cur.pid });
       return;
     }
     const sig = galSig(P);
@@ -4978,22 +5170,22 @@ p{line-height:1.65;margin:0}
     VP = null,
     thTok = 0;
   const thOf = (r) =>
-    r.sec === "cr" && r.v === "gallery" && r.cid ? r.cid : null;
+    isGal(r.sec) && r.v === "gallery" && r.cid ? r.cid : null;
   function pendingTheater() {
-    if (TH.pending && ST.crReady && !ST.crErr) {
+    if (TH.pending && galReady()) {
       const p = TH.pending;
       TH.pending = null;
-      if (ST.CR.get(p)) openTheater(p, null);
+      if (CRS().get(p)) openTheater(p, null);
       else goBack();
     }
   }
   function openTheater(cid, from) {
-    if (!ST.crReady || ST.crErr) {
+    if (!galReady()) {
       TH = { cid: null, pending: cid };
       return;
     }
-    const c = ST.CR.get(cid);
-    if (!c || c.monthId !== cur.pid) {
+    const c = CRS().get(cid);
+    if (!c || c.monthId !== cur.pid || kindOf(c) === "doc") {
       goBack();
       return;
     }
@@ -5002,6 +5194,7 @@ p{line-height:1.65;margin:0}
     CX = null;
     th.hidden = false;
     th.classList.remove("on");
+    th.classList.toggle("gn", cur.sec === "gn");
     document.documentElement.classList.add("noscroll");
     $("#thKnot").src = CLIENT.knot;
     (ST.ccBy.get(cid) || []).forEach((x) => {
@@ -5052,7 +5245,7 @@ p{line-height:1.65;margin:0}
     if (th.hidden) return;
     const tok = ++thTok,
       cid = TH.cid,
-      c = ST.CR.get(cid);
+      c = CRS().get(cid);
     stopMedia();
     const card = rmain.querySelector(`.gcard[data-crid="${cssq(cid)}"]`),
       fr = card && card.querySelector(".gframe");
@@ -5100,7 +5293,7 @@ p{line-height:1.65;margin:0}
     }
   }
   function switchTheater(cid, dir) {
-    const c = ST.CR.get(cid);
+    const c = CRS().get(cid);
     if (!c) {
       goBack();
       return;
@@ -5192,7 +5385,8 @@ p{line-height:1.65;margin:0}
     $("#thT").textContent = c.title || "Kreativa";
     thMedia.innerHTML = mediaHTML(c);
     thMedia.dataset.sig = filesSig(c);
-    if (first || !thComp.firstChild)
+    if (cur.sec === "gn") thComp.innerHTML = dlHTML(c);
+    else if (first || !thComp.firstChild || thComp.querySelector(".gdl"))
       thComp.innerHTML = ST.ccErr ? "" : compHTML();
     else {
       const ta = thComp.querySelector("[data-cta]");
@@ -5211,7 +5405,7 @@ p{line-height:1.65;margin:0}
     thList.scrollTop = 0;
   }
   function updTheater() {
-    const c = ST.CR.get(TH.cid);
+    const c = CRS().get(TH.cid);
     if (!c || c.monthId !== cur.pid) {
       goBack();
       return;
@@ -5548,6 +5742,20 @@ p{line-height:1.65;margin:0}
     cs.addEventListener("pointerleave", up);
   }
   /* komentari na kreativu (vreme u videu ili broj slajda ide uz komentar) */
+  /* General: umesto komentara dugme za preuzimanje */
+  const I_DL = SV('<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>', 2.2);
+  const fmtSize = (b) =>
+    !b
+      ? ""
+      : b < 1048576
+        ? Math.max(1, Math.round(b / 1024)) + " KB"
+        : (b / 1048576).toFixed(1).replace(".", ",") + " MB";
+  function dlHTML(c) {
+    const f = (c.files || [])[0] || {},
+      u = srcOf(f),
+      sep = u.includes("?") ? "&" : "?";
+    return `<div class="gdl"><a class="pill" href="${esc(u + sep + "download=" + encodeURIComponent(c.title || "fajl"))}" download="${esc(c.title || "fajl")}">${I_DL}Preuzmi</a>${c.size ? `<span>${esc(fmtSize(c.size))}</span>` : ""}</div>`;
+  }
   function compHTML() {
     return `<form class="cform" data-cform data-cr novalidate><div class="cq" data-cq hidden><span class="cqt" data-cqt></span><button type="button" class="cqx" data-cqx aria-label="Ukloni">${SV('<path d="M6 6l12 12M18 6L6 18"/>', 2.6)}</button></div><textarea class="cta" data-cta rows="1" maxlength="2000" placeholder="Napiši komentar…" aria-label="Komentar"></textarea><div class="cfoot"><button type="button" class="csend" data-csend disabled><span>Pošalji</span>${I_ARR}</button></div></form>`;
   }
@@ -5560,7 +5768,7 @@ p{line-height:1.65;margin:0}
           : ""
       : "";
   function captureCX() {
-    if (TH.cxOff || !TH.c || CX) return;
+    if (TH.cxOff || !TH.c || CX || cur.sec === "gn") return;
     const k = kindOf(TH.c);
     if (k === "video" && VP) {
       VP.v.pause();
@@ -5570,6 +5778,10 @@ p{line-height:1.65;margin:0}
   }
   function renderThList(anim) {
     if (!TH.c) return;
+    if (cur.sec === "gn") {
+      thList.innerHTML = "";
+      return;
+    }
     if (ST.ccErr) {
       thList.innerHTML =
         '<li class="cnone">Komentari trenutno nisu dostupni.</li>';
@@ -5664,13 +5876,13 @@ p{line-height:1.65;margin:0}
     }
   }
   function stepCreative(d) {
-    if (cur.sec !== "cr" || !cur.cid) return false;
+    if (!isGal(cur.sec) || !cur.cid) return false;
     const L = crOfCur(),
       i = L.findIndex((x) => x.id === cur.cid),
       n = L[i + d];
     if (i < 0 || !n) return false;
     go(
-      { sec: "cr", v: "gallery", pid: cur.pid, fid: cur.fid, cid: n.id },
+      { sec: cur.sec, v: "gallery", pid: cur.pid, fid: cur.fid, cid: n.id },
       { dir: d },
     );
     return true;
@@ -6532,25 +6744,36 @@ p{line-height:1.65;margin:0}
       navTo(
         cur.sec === "ci"
           ? { sec: "ci", v: "scripts", pid: d.pid }
-          : cur.sec === "cr"
-            ? { sec: "cr", v: "gallery", pid: d.pid }
+          : isGal(cur.sec)
+            ? { sec: cur.sec, v: "gallery", pid: d.pid }
             : { sec: "rep", v: "types", pid: d.pid },
         t,
       );
     else if (
       d.fid &&
-      cur.sec === "cr" &&
+      isGal(cur.sec) &&
       cur.v === "gallery" &&
       !cur.cid &&
       d.fid !== cur.fid
     )
-      navTo({ sec: "cr", v: "gallery", pid: cur.pid, fid: d.fid }, t);
-    else if (d.crid && cur.v === "gallery")
-      navTo(
-        { sec: "cr", v: "gallery", pid: cur.pid, fid: cur.fid, cid: d.crid },
-        t,
-      );
-    else if (d.type && cur.v === "types")
+      navTo({ sec: cur.sec, v: "gallery", pid: cur.pid, fid: d.fid }, t);
+    else if (d.crid && cur.v === "gallery") {
+      const g = CRS().get(d.crid);
+      // General: pdf, xlsx… se otvaraju u novoj kartici (pozornica je za slike i video)
+      if (g && kindOf(g) === "doc")
+        window.open(srcOf((g.files || [])[0]), "_blank", "noopener");
+      else
+        navTo(
+          {
+            sec: cur.sec,
+            v: "gallery",
+            pid: cur.pid,
+            fid: cur.fid,
+            cid: d.crid,
+          },
+          t,
+        );
+    } else if (d.type && cur.v === "types")
       navTo({ sec: "rep", v: "list", pid: cur.pid, type: d.type }, t);
     else if (d.rid && cur.v === "list" && !isViewer(cur))
       navTo(
@@ -6829,6 +7052,7 @@ p{line-height:1.65;margin:0}
     open: (card) => navTo({ sec: "rep", v: "periods" }, card),
     openCI: (card) => navTo({ sec: "ci", v: "periods" }, card),
     openCR: (card) => navTo({ sec: "cr", v: "periods" }, card),
+    openGN: (card) => navTo({ sec: "gn", v: "periods" }, card),
     openOR: (card) => navTo({ sec: "org", v: "list" }, card),
     openPV: (card) => navTo({ sec: "pv", v: "list" }, card),
     openSYS: (card) => navTo({ sec: "sys", v: "list" }, card),

@@ -5752,6 +5752,34 @@ html.noscroll {
   width: 42px;
   height: 42px;
 }
+/* General: fajl bez slike (pdf, xlsx…) */
+.gnone.gdoc b {
+  display: grid;
+  place-items: center;
+  width: 38%;
+  aspect-ratio: 3 / 4;
+  border-radius: 8px;
+  border: 1px solid rgba(220, 217, 211, 0.28);
+  background: rgba(255, 255, 255, 0.04);
+  font-family: var(--f-display);
+  font-weight: 400;
+  font-size: clamp(15px, 1.6vw, 22px);
+  letter-spacing: 0.04em;
+  color: rgba(240, 238, 234, 0.8);
+  font-weight: 800;
+  font-style: italic;
+  letter-spacing: -0.015em;
+}
+.gdl {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  color: rgba(240, 238, 234, 0.55);
+  font-size: 14px;
+}
+.th.gn .th-list {
+  display: none;
+}
 .gframe::after {
   content: "";
   position: absolute;

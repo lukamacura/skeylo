@@ -235,6 +235,12 @@
           })
           .join("");
       },
+      /* General: folderi i fajlovi perioda klijenta od decembra 2026 (docs/os/crm-general.sql) */
+      async general() {
+        const { data, error } = await sb.rpc("crm_general");
+        if (error) throw error;
+        return Array.isArray(data) ? data : [];
+      },
       newId,
       putComment: (id, c, col) => set(col || "comments", id, c),
       delComment: (id, col) => del(col || "comments", id),
