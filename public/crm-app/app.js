@@ -3027,7 +3027,7 @@ p{line-height:1.65;margin:0}
             ? 1
             : r.v === "gallery"
               ? r.fid
-                ? 3
+                ? 2 + Math.max(1, trailOf(ST.P.get(r.pid), r.fid).length)
                 : 2
               : r.v === "types" || r.v === "scripts"
                 ? 2
@@ -3049,7 +3049,12 @@ p{line-height:1.65;margin:0}
       return r.v === "gallery" && r.cid
         ? { sec: "cr", v: "gallery", pid: r.pid, fid: r.fid }
         : r.v === "gallery" && r.fid
-          ? { sec: "cr", v: "gallery", pid: r.pid }
+          ? {
+              sec: "cr",
+              v: "gallery",
+              pid: r.pid,
+              fid: upOf(ST.P.get(r.pid), r.fid),
+            }
           : r.v === "gallery"
             ? { sec: "cr", v: "periods" }
             : { v: "dash" };
@@ -3190,7 +3195,10 @@ p{line-height:1.65;margin:0}
     if (prev.sec === "cr")
       return prev.v === "gallery" && next.v === "periods"
         ? `#rmain [data-pid="${cssq(prev.pid)}"]`
-        : prev.v === "gallery" && prev.fid && next.v === "gallery" && !next.fid
+        : prev.v === "gallery" &&
+            prev.fid &&
+            next.v === "gallery" &&
+            (next.fid || null) === upOf(ST.P.get(prev.pid), prev.fid)
           ? `#rmain [data-fid="${cssq(prev.fid)}"]`
           : null;
     if (prev.sec === "ci") {
@@ -3561,9 +3569,9 @@ p{line-height:1.65;margin:0}
             ? r.v === "periods"
               ? "Dashboard"
               : r.fid && folderOf(P, r.fid)
-                ? P
-                  ? periodLabel(P.it)
-                  : "Nazad"
+                ? upOf(P, r.fid)
+                  ? folderOf(P, upOf(P, r.fid)).name || "Folder"
+                  : periodLabel(P.it)
                 : "Periodi"
             : r.sec === "ci"
               ? r.v === "periods"
@@ -4707,6 +4715,61 @@ p{line-height:1.65;margin:0}
     c && c.folderId && folderOf(P, c.folderId) ? c.folderId : null;
   const crIn = (P, fid) =>
     P.creatives.filter((c) => fidOf(P, c) === (fid || null));
+  /* folder u folderu (OS: f.parentId); roditelj koji ne postoji ili petlja = koren */
+  function upsOf(P) {
+    const FS = foldersOf(P),
+      by = new Set(FS.map((f) => f.id)),
+      up = new Map();
+    FS.forEach((f) =>
+      up.set(
+        f.id,
+        f.parentId && f.parentId !== f.id && by.has(f.parentId)
+          ? f.parentId
+          : null,
+      ),
+    );
+    FS.forEach((f) => {
+      const seen = new Set([f.id]);
+      for (let q = up.get(f.id); q; q = up.get(q)) {
+        if (q === f.id) {
+          up.set(f.id, null);
+          break;
+        }
+        if (seen.has(q)) break;
+        seen.add(q);
+      }
+    });
+    return up;
+  }
+  const upOf = (P, fid) => (P && fid && upsOf(P).get(fid)) || null;
+  const subsOf = (P, pid) => {
+    const up = upsOf(P);
+    return foldersOf(P).filter((f) => up.get(f.id) === (pid || null));
+  };
+  /* koren → … → fid */
+  function trailOf(P, fid) {
+    const up = upsOf(P),
+      out = [];
+    let q = folderOf(P, fid) ? fid : null;
+    for (; q && out.length < 64; q = up.get(q)) out.unshift(folderOf(P, q));
+    return out;
+  }
+  /* kreative u folderu i u svim folderima ispod njega */
+  function crDeep(P, fid) {
+    const up = upsOf(P),
+      D = new Set([fid]);
+    let grew = true;
+    while (grew) {
+      grew = false;
+      up.forEach((p, id) => {
+        if (p && D.has(p) && !D.has(id)) {
+          D.add(id);
+          grew = true;
+        }
+      });
+    }
+    return P.creatives.filter((c) => D.has(fidOf(P, c)));
+  }
   const crRoute = (c) => ({
     sec: "cr",
     v: "gallery",
@@ -4727,7 +4790,7 @@ p{line-height:1.65;margin:0}
       (cur.fid || "") +
       "@" +
       foldersOf(P)
-        .map((f) => [f.id, f.name, f.color].join("~"))
+        .map((f) => [f.id, f.name, f.color, upOf(P, f.id) || ""].join("~"))
         .join("|") +
       "@" +
       P.creatives
@@ -4744,15 +4807,14 @@ p{line-height:1.65;margin:0}
         .join("|")
     );
   }
-  /* glavni prikaz: folderi (samo oni sa kreativama), pa kreative van foldera; u folderu: njegove kreative */
+  /* folderi ovog nivoa (samo oni u kojima negde ima kreativa), pa kreative van njih;
+     isto u glavnom prikazu i u folderu */
   function galBody(P) {
     const F = folderOf(P, cur.fid),
       L = crIn(P, F ? F.id : null),
-      FS = F
-        ? []
-        : foldersOf(P)
-            .map((f) => ({ f, L: crIn(P, f.id) }))
-            .filter((x) => x.L.length);
+      FS = subsOf(P, F ? F.id : null)
+        .map((f) => ({ f, L: crDeep(P, f.id) }))
+        .filter((x) => x.L.length);
     if (!L.length && !FS.length)
       return `<div class="rempty"><span class="ric" aria-hidden="true">${I_FILM}</span><h2>${F ? "Folder je prazan" : "Kreative stižu uskoro"}</h2></div>`;
     return (
@@ -4781,7 +4843,8 @@ p{line-height:1.65;margin:0}
     const ws = String(F.name || "Folder")
         .trim()
         .split(/\s+/),
-      n = crIn(P, F.id).length;
+      n = crDeep(P, F.id).length,
+      anc = trailOf(P, F.id).slice(0, -1);
     return (
       headHTML(
         [
@@ -4794,7 +4857,7 @@ p{line-height:1.65;margin:0}
         ],
         mode,
       ) +
-      `<p class="gfk"><i aria-hidden="true"></i>${esc(periodLabel(P.it))} · ${n} ${pl(n, "kreativa", "kreative", "kreativa")}</p>`
+      `<p class="gfk"><i aria-hidden="true"></i>${[periodLabel(P.it), ...anc.map((a) => a.name || "Folder")].map(esc).join(" / ")} · ${n} ${pl(n, "kreativa", "kreative", "kreativa")}</p>`
     );
   }
   function gcardHTML(c, i) {
@@ -4809,7 +4872,17 @@ p{line-height:1.65;margin:0}
   }
   const galHead = (P) => {
     const F = folderOf(P, cur.fid);
-    return F ? `${F.id}~${F.name}~${F.color}~${crIn(P, F.id).length}` : "";
+    return F
+      ? [
+          F.id,
+          F.name,
+          F.color,
+          crDeep(P, F.id).length,
+          trailOf(P, F.id)
+            .map((a) => a.name)
+            .join("/"),
+        ].join("~")
+      : "";
   };
   function vGallery(P, mode) {
     const en = mode === "enter" || mode === "swap",
@@ -6428,7 +6501,13 @@ p{line-height:1.65;margin:0}
             : { sec: "rep", v: "types", pid: d.pid },
         t,
       );
-    else if (d.fid && cur.sec === "cr" && cur.v === "gallery" && !cur.fid)
+    else if (
+      d.fid &&
+      cur.sec === "cr" &&
+      cur.v === "gallery" &&
+      !cur.cid &&
+      d.fid !== cur.fid
+    )
       navTo({ sec: "cr", v: "gallery", pid: cur.pid, fid: d.fid }, t);
     else if (d.crid && cur.v === "gallery")
       navTo(

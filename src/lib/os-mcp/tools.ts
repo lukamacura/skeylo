@@ -840,14 +840,49 @@ export function registerTools(server: McpServer, me: Me) {
       c.d.folderId && folders.some((f) => f.id === c.d.folderId)
         ? str(c.d.folderId)
         : null;
-    const groups = [
-      { folder: null as Data | null, dir: "", list: cs.filter((c) => !fid(c)) },
-      ...folders.map((f) => ({
-        folder: f,
-        dir: fcSafe(f.name || "Folder") + "/",
-        list: cs.filter((c) => fid(c) === f.id),
-      })),
+    /* folder u folderu: f.parentId (roditelj koji ne postoji ili petlja = koren),
+       redosled i putanje isti kao Export All u OS-u */
+    const ids = new Set(folders.map((f) => str(f.id)));
+    const up = new Map<string, string | null>();
+    for (const f of folders) {
+      const p = str(f.parentId);
+      up.set(str(f.id), p && p !== str(f.id) && ids.has(p) ? p : null);
+    }
+    for (const f of folders) {
+      const seen = new Set([str(f.id)]);
+      for (let q = up.get(str(f.id)); q; q = up.get(q) ?? null) {
+        if (q === str(f.id)) {
+          up.set(q, null);
+          break;
+        }
+        if (seen.has(q)) break;
+        seen.add(q);
+      }
+    }
+    const groups: {
+      folder: Data | null;
+      path: string | null;
+      dir: string;
+      list: Doc[];
+    }[] = [
+      { folder: null, path: null, dir: "", list: cs.filter((c) => !fid(c)) },
     ];
+    const walk = (pid: string | null, path: string, dir: string, d: number) => {
+      for (const f of folders) {
+        if (up.get(str(f.id)) !== pid) continue;
+        const name = str(f.name) || "Folder";
+        const fp = path ? `${path} / ${name}` : name;
+        const fd = dir + fcSafe(name) + "/";
+        groups.push({
+          folder: f,
+          path: fp,
+          dir: fd,
+          list: cs.filter((c) => fid(c) === f.id),
+        });
+        if (d < 32) walk(str(f.id), fp, fd, d + 1);
+      }
+    };
+    walk(null, "", "", 0);
     return { it, groups };
   }
   const entriesOf = (c: Data, prefix: string) => {
@@ -890,7 +925,7 @@ export function registerTools(server: McpServer, me: Me) {
               n: NN(i),
               title: str(cr.d.title),
               kind: kindOf(cr.d),
-              folder: g.folder ? str(g.folder.name) : null,
+              folder: g.path,
               files: fs.length,
               sizeMB: Math.round((size / 1048576) * 10) / 10,
               durationSec: dur ? Math.round(dur) : null,

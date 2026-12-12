@@ -13346,6 +13346,17 @@ html.fcv-open {
 .fcc[draggable="true"] .fcc-f {
   -webkit-user-drag: element;
 }
+/* folder koji se prevlači u drugi folder */
+.fcf[draggable="true"] {
+  -webkit-user-drag: element;
+}
+.fcf.drag {
+  opacity: 0.35;
+  transform: scale(0.96);
+  transition:
+    opacity 0.2s,
+    transform 0.3s var(--ease);
+}
 /* razdelnik između foldera i kreativa */
 .fcsec {
   display: flex;

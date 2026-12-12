@@ -11272,7 +11272,80 @@
     c && c.folderId && fcFolder(c.monthId, c.folderId) ? c.folderId : null;
   const creativesIn = (mid, fid) =>
     creativesOf(mid).filter((c) => fcFid(c) === (fid || null));
-  const fcHash = () => "fc-" + view.id + (view.fid ? "~" + view.fid : "");
+  /* folder u folderu: f.parentId. Roditelj koji ne postoji (ili petlja nastala istovremenim
+     izmenama) = koren, pa stariji kod i obrisani roditelji samo prikažu folder u korenu. */
+  function fcUps(mid) {
+    const FS = fcFolders(mid),
+      by = new Set(FS.map((f) => f.id)),
+      up = new Map();
+    FS.forEach((f) =>
+      up.set(
+        f.id,
+        f.parentId && f.parentId !== f.id && by.has(f.parentId)
+          ? f.parentId
+          : null,
+      ),
+    );
+    FS.forEach((f) => {
+      const seen = new Set([f.id]);
+      for (let q = up.get(f.id); q; q = up.get(q)) {
+        if (q === f.id) {
+          up.set(f.id, null);
+          break;
+        }
+        if (seen.has(q)) break;
+        seen.add(q);
+      }
+    });
+    return up;
+  }
+  const fcUpId = (mid, fid) => (fid && fcUps(mid).get(fid)) || null;
+  const fcSubs = (mid, pid) => {
+    const up = fcUps(mid);
+    return fcFolders(mid).filter((f) => up.get(f.id) === (pid || null));
+  };
+  /* koren → … → fid */
+  function fcTrail(mid, fid) {
+    const up = fcUps(mid),
+      out = [];
+    let q = fcFolder(mid, fid) ? fid : null;
+    for (; q && out.length < 64; q = up.get(q)) out.unshift(fcFolder(mid, q));
+    return out;
+  }
+  /* fid i svi folderi ispod njega */
+  function fcDesc(mid, fid) {
+    const up = fcUps(mid),
+      out = new Set(fid ? [fid] : []);
+    let grew = true;
+    while (grew) {
+      grew = false;
+      up.forEach((p, id) => {
+        if (p && out.has(p) && !out.has(id)) {
+          out.add(id);
+          grew = true;
+        }
+      });
+    }
+    return out;
+  }
+  /* svi folderi redom kao stablo, sa putanjom „A / B“ */
+  function fcList(mid) {
+    const out = [],
+      walk = (pid, path, d) =>
+        fcSubs(mid, pid).forEach((f) => {
+          const p = (path ? path + " / " : "") + (f.name || "Folder");
+          out.push({ f, path: p, d });
+          if (d < 32) walk(f.id, p, d + 1);
+        });
+    walk(null, "", 0);
+    return out;
+  }
+  const fcHashOf = (mid, fid) => "fc-" + mid + (fid ? "~" + fid : "");
+  const fcFoldWord = (n) =>
+    n % 10 === 1 && n % 100 !== 11 ? "folder" : "foldera";
+  const fcHash = () => fcHashOf(view.id, view.fid);
+  /* poslednji poznat roditelj otvorenog foldera: kad ga neko obriše, prikaz ide nivo naviše */
+  const fcLastUp = new Map();
   const fcFCol = (f) => (f && f.color) || FC_FCOL[0];
   function fcOpenCC(cid) {
     return S.creativeComments.filter(
@@ -11575,9 +11648,11 @@
         '<div class="state"><b>Ovaj mesec ne postoji</b>Možda je obrisan.<button class="pill" data-go="projects">Nazad na projekte</button></div>';
       return;
     }
-    /* otvoren folder je obrisan (npr. neko drugi ga je obrisao): nazad u glavni prikaz */
+    /* otvoren folder je obrisan (npr. neko drugi ga je obrisao): nazad u folder iznad njega
+       (ako i on još postoji), inače u glavni prikaz */
     if (view.fid && !fcFolder(it.id, view.fid)) {
-      view.fid = null;
+      const u = fcLastUp.get(view.fid);
+      view.fid = u && fcFolder(it.id, u) ? u : null;
       if (!view.cid) {
         history.replaceState(null, "", "#" + fcHash());
         curHash = fcHash();
@@ -11593,13 +11668,18 @@
     const anim = firstFC;
     firstFC = false;
     const F = view.fid ? fcFolder(it.id, view.fid) : null,
-      FS = F ? [] : fcFolders(it.id);
+      FU = F ? fcFolder(it.id, fcUpId(it.id, F.id)) : null,
+      FS = fcSubs(it.id, F ? F.id : null);
+    if (F) fcLastUp.set(F.id, FU ? FU.id : null);
     $("#fcId").style.setProperty("--c", c.color || "#e1802c");
     $("#fcId").innerHTML =
       `${logo(c, "lg-ic")}<div><h1><span class="w"><span>Final Creatives</span></span></h1><div class="sub">${esc(c.name)} · ${esc(it.title)}</div></div>`;
     if (!anim) $("#fcId .w>span").style.animation = "none";
-    $("#fcBackLbl").textContent = F ? "Sve kreative" : it.title;
-    $("#fcNewF").hidden = !!F;
+    $("#fcBackLbl").textContent = F
+      ? FU
+        ? FU.name || "Folder"
+        : "Sve kreative"
+      : it.title;
     $("#fcAllLbl").textContent = F ? "Export foldera" : "Export All";
     const L = creativesIn(it.id, view.fid),
       ups = [...FCUP.values()].filter(
@@ -11608,38 +11688,40 @@
           (u.folderId || null) === (view.fid || null) &&
           !L.some((x) => x.id === u.id),
       );
-    $("#fcAll").disabled = !(F ? L : creativesOf(it.id)).length;
+    const all = creativesOf(it.id);
+    $("#fcAll").disabled = !(F ? fcDeep(it.id, F.id, all) : all).length;
     $("#fcAdd").hidden = !fcCanUp();
-    const all = creativesOf(it.id),
-      sig =
-        (F ? `F${F.id}~${F.name}~${fcFCol(F)}` : "R") +
-        "@" +
-        FS.map((f) =>
-          [
-            f.id,
-            f.name,
-            fcFCol(f),
-            all
-              .filter((x) => fcFid(x) === f.id)
-              .map((x) => x.id + fcPoster(x))
-              .join(","),
-          ].join("~"),
-        ).join("|") +
-        "@" +
-        L.map((x) =>
-          [
-            x.id,
-            x.title,
-            fcPoster(x),
-            (x.files || []).length,
-            x.v || 1,
-            fcOpenCC(x.id).length + fcOpenN(x.id).length,
-          ].join("~"),
-        ).join("|") +
-        "#" +
-        ups.map((u) => u.id).join("|") +
-        "#" +
-        fcCanUp();
+    const sig =
+      (F
+        ? `F${F.id}~${F.name}~${fcFCol(F)}~${FU ? FU.id + "~" + FU.name : ""}`
+        : "R") +
+      "@" +
+      FS.map((f) =>
+        [
+          f.id,
+          f.name,
+          fcFCol(f),
+          fcSubs(it.id, f.id).length,
+          fcDeep(it.id, f.id, all)
+            .map((x) => x.id + fcPoster(x) + ":" + (fcFid(x) === f.id))
+            .join(","),
+        ].join("~"),
+      ).join("|") +
+      "@" +
+      L.map((x) =>
+        [
+          x.id,
+          x.title,
+          fcPoster(x),
+          (x.files || []).length,
+          x.v || 1,
+          fcOpenCC(x.id).length + fcOpenN(x.id).length,
+        ].join("~"),
+      ).join("|") +
+      "#" +
+      ups.map((u) => u.id).join("|") +
+      "#" +
+      fcCanUp();
     const g = body.querySelector(".fcwrap");
     if (g && g.dataset.sig === sig) {
       ups.forEach(fcPaintUp);
@@ -11648,8 +11730,8 @@
     if (fcHov) {
       fcHover(null);
     }
-    const head = F ? fcFolderHead(F, L.length, anim) : "",
-      row = FS.length ? fcFolderRow(FS, all, anim) : "";
+    const head = F ? fcFolderHead(F, FU, FS.length, L.length, anim) : "",
+      row = FS.length ? fcFolderRow(it.id, FS, all, anim) : "";
     let grid;
     if (!L.length && !ups.length)
       grid = fcCanUp()
@@ -11683,29 +11765,53 @@
       }
     });
   }
-  /* red foldera iznad kreativa: kartica-fascikla sa tri sličice koje vire */
-  function fcFolderRow(FS, all, anim) {
+  /* kreative u folderu i svim folderima ispod njega */
+  function fcDeep(mid, fid, all) {
+    const D = fcDesc(mid, fid);
+    return (all || creativesOf(mid)).filter((x) => D.has(fcFid(x)));
+  }
+  /* „2 foldera · 5 kreativa“; folderi samo kad ih ima, a „0 kreativa“ samo bez foldera */
+  const fcCnt = (nf, n) =>
+    [nf ? `${nf} ${fcFoldWord(nf)}` : "", n || !nf ? `${n} ${fcWord(n)}` : ""]
+      .filter(Boolean)
+      .join(" · ");
+  /* red foldera iznad kreativa: kartica-fascikla sa tri sličice koje vire
+     (sličice i komentari se broje i iz podfoldera) */
+  function fcFolderRow(mid, FS, all, anim) {
     return `<div class="fcfolders${anim ? " enter" : ""}">${FS.map((f, i) => {
       const L = all.filter((x) => fcFid(x) === f.id),
-        th = L.map(fcPoster).filter(Boolean).slice(0, 3),
-        n = L.reduce(
+        LA = fcDeep(mid, f.id, all),
+        nf = fcSubs(mid, f.id).length,
+        th = [...L, ...LA.filter((x) => !L.includes(x))]
+          .map(fcPoster)
+          .filter(Boolean)
+          .slice(0, 3),
+        n = LA.reduce(
           (a, x) => a + fcOpenCC(x.id).length + fcOpenN(x.id).length,
           0,
         );
-      return `<button class="fcf" type="button" data-fcf="${esc(f.id)}" style="--fc:${esc(fcFCol(f))};--i:${i}" aria-label="Folder ${esc(f.name || "Folder")}, ${L.length} ${fcWord(L.length)}">
+      return `<button class="fcf" type="button" data-fcf="${esc(f.id)}"${fine ? ' draggable="true"' : ""} style="--fc:${esc(fcFCol(f))};--i:${i}" aria-label="Folder ${esc(f.name || "Folder")}, ${fcCnt(nf, L.length)}">
       <span class="fcf-back" aria-hidden="true"></span>
       <span class="fcf-th" aria-hidden="true">${th.map((s, k) => `<img src="${esc(s)}" alt="" decoding="async" draggable="false" style="--k:${k};--n:${th.length}">`).join("")}</span>
-      <span class="fcf-front"><span class="fcf-tx"><span class="fcf-n">${esc(f.name || "Folder")}</span><span class="fcf-c">${L.length} ${fcWord(L.length)}${n ? ` · ${IC.msg}${n}` : ""}</span></span></span>
+      <span class="fcf-front"><span class="fcf-tx"><span class="fcf-n">${esc(f.name || "Folder")}</span><span class="fcf-c">${fcCnt(nf, L.length)}${n ? ` · ${IC.msg}${n}` : ""}</span></span></span>
     </button>`;
     }).join("")}</div>`;
   }
-  function fcFolderHead(F, n, anim) {
+  /* „nazad“ vodi jedan nivo naviše (u roditeljski folder ili u sve kreative);
+     dugme je i cilj za prevlačenje kreative ili foldera */
+  function fcFolderHead(F, U, nf, n, anim) {
+    const path = U
+      ? [
+          "Sve kreative",
+          ...fcTrail(view.id, U.id).map((f) => f.name || "Folder"),
+        ].join(" / ")
+      : "";
     return `<div class="fcfh${anim ? " enter" : ""}" style="--fc:${esc(fcFCol(F))}">
-      <button class="fcfh-up" type="button" data-fcf-up title="Nazad na sve kreative · prevuci kreativu ovde da je izvadiš iz foldera">${SV('<path d="M19 12H5M11 18l-6-6 6-6"/>', 2.2)}<span>Sve kreative</span></button>
+      <button class="fcfh-up" type="button" data-fcf-up="${U ? esc(U.id) : ""}"${path ? ` title="${esc(path)}"` : ' title="Nazad na sve kreative · prevuci kreativu ovde da je izvadiš iz foldera"'}>${SV('<path d="M19 12H5M11 18l-6-6 6-6"/>', 2.2)}<span>${U ? esc(U.name || "Folder") : "Sve kreative"}</span></button>
       <span class="fcfh-sl" aria-hidden="true">/</span>
       <span class="fcfh-ic" aria-hidden="true">${IC_FOLD}</span>
       <h2 class="fcfh-n">${esc(F.name || "Folder")}</h2>
-      <span class="fcfh-c">${n} ${fcWord(n)}</span>
+      <span class="fcfh-c">${fcCnt(nf, n)}</span>
       <button class="fcfh-ed" type="button" data-fcf-edit="${esc(F.id)}" aria-label="Uredi folder" title="Naziv, boja, brisanje">${SV('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>', 2)}<span>Uredi</span></button>
     </div>`;
   }
@@ -12445,17 +12551,17 @@
       .filter(Boolean)
       .map(esc)
       .join("<i></i>");
-    const FS = fcFolders(c.monthId),
+    const FS = fcList(c.monthId),
       cf = fcFid(c),
       CF = fcFolder(c.monthId, cf),
       fsel = $("#fcvFoldS"),
       fsig =
-        FS.map((f) => f.id + "~" + f.name + "~" + fcFCol(f)).join("|") +
+        FS.map((x) => x.f.id + "~" + x.path + "~" + fcFCol(x.f)).join("|") +
         "#" +
         cf;
     if (fsel.dataset.sig !== fsig) {
       fsel.dataset.sig = fsig;
-      fsel.innerHTML = `<option value="">Bez foldera</option>${FS.map((f) => `<option value="${esc(f.id)}">${esc(f.name || "Folder")}</option>`).join("")}<option value="+new">+ Novi folder…</option>`;
+      fsel.innerHTML = `<option value="">Bez foldera</option>${FS.map((x) => `<option value="${esc(x.f.id)}">${esc(x.path)}</option>`).join("")}<option value="+new">+ Novi folder…</option>`;
       fsel.value = cf || "";
       $("#fcvFoldL").textContent = CF ? CF.name || "Folder" : "Folder";
       $("#fcvFold").classList.toggle("has", !!CF);
@@ -13372,17 +13478,17 @@
       b = $("#fcAll"),
       lbl = $("#fcAllLbl");
     if (!it || b.classList.contains("busy")) return;
-    /* u folderu: samo taj folder; inače sve, a kreative iz foldera idu u podfoldere arhive */
+    /* u folderu: taj folder sa svojim podfolderima; inače sve. Folderi su folderi arhive
+       („A/B/01 Naslov.mp4“) */
     const F = fcFolder(it.id, view.fid),
-      groups = F
-        ? [{ dir: "", L: creativesIn(it.id, F.id) }]
-        : [
-            { dir: "", L: creativesIn(it.id, null) },
-            ...fcFolders(it.id).map((f) => ({
-              dir: fcSafe(f.name || "Folder") + "/",
-              L: creativesIn(it.id, f.id),
-            })),
-          ];
+      groups = [{ dir: "", L: creativesIn(it.id, F ? F.id : null) }],
+      walk = (pid, dir, d) =>
+        fcSubs(it.id, pid).forEach((f) => {
+          const sd = dir + fcSafe(f.name || "Folder") + "/";
+          groups.push({ dir: sd, L: creativesIn(it.id, f.id) });
+          if (d < 32) walk(f.id, sd, d + 1);
+        });
+    walk(F ? F.id : null, "", 0);
     if (!groups.some((g) => g.L.length)) return;
     const cl = S.clients.find((x) => x.id === it.clientId) || { name: "" },
       yr =
@@ -13561,7 +13667,10 @@
   }
 
   /* ---------- događaji ---------- */
-  $("#fcBack").onclick = () => nav(view.fid ? "fc-" + view.id : "m-" + view.id);
+  $("#fcBack").onclick = () =>
+    nav(
+      view.fid ? fcHashOf(view.id, fcUpId(view.id, view.fid)) : "m-" + view.id,
+    );
   $("#fcAdd").onclick = () => $("#fcFile").click();
   $("#fcAll").onclick = () => fcExportAll();
   $("#fcLink").onclick = () => fcCopyLink();
@@ -13598,8 +13707,14 @@
       nav(`fc-${view.id}~${fo.dataset.fcf}`);
       return;
     }
-    if (e.target.closest("[data-fcf-up]")) {
-      nav("fc-" + view.id);
+    const fu = e.target.closest("[data-fcf-up]");
+    if (fu) {
+      nav(
+        fcHashOf(
+          view.id,
+          fcFolder(view.id, fu.dataset.fcfUp) ? fu.dataset.fcfUp : null,
+        ),
+      );
       return;
     }
     const fe = e.target.closest("[data-fcf-edit]");
@@ -13677,10 +13792,12 @@
       return false;
     }
   }
-  async function fcMoveTo(c, fid, quiet) {
+  async function fcMoveTo(c, fid, quiet, raw) {
     if (!c) return;
+    /* raw: upis bez obzira na to šta prikaz trenutno misli o folderu kreative
+       (brisanje foldera: kreative iz upravo obrisanog foldera idu u roditelja) */
     const to = fcFolder(c.monthId, fid) ? fid : null,
-      from = fcFid(c);
+      from = raw ? c.folderId || null : fcFid(c);
     if (from === to) return;
     const p = api.upd("creatives", c.id, { folderId: to });
     fcRefreshUI();
@@ -13709,11 +13826,44 @@
         ),
     );
   }
+  /* folder u drugi folder (to = null: u sve kreative); stiže na kraj novog nivoa */
+  async function fcMoveFold(mid, fid, to, back) {
+    const F = fcFolder(mid, fid);
+    if (!F) return;
+    to = fcFolder(mid, to) ? to : null;
+    const from = fcUpId(mid, fid);
+    if (from === to || fcDesc(mid, fid).has(to)) return;
+    const order = F.order;
+    const ok = await fcSaveFolders(mid, (fs) => {
+      const top = Math.max(0, ...fs.map((f) => f.order || 0)) + 1;
+      return fs.map((f) =>
+        f.id === fid
+          ? { ...f, parentId: to, order: back ? back.order : top }
+          : f,
+      );
+    });
+    if (!ok) return;
+    const tile = to && $(`#fcBody .fcf[data-fcf="${CSS.escape(to)}"]`);
+    if (tile) {
+      tile.classList.add("got");
+      setTimeout(() => tile.classList.remove("got"), 700);
+    }
+    if (back) return;
+    const T = fcFolder(mid, to);
+    toast(
+      T
+        ? `„${F.name || "Folder"}“ je sad u „${T.name || "Folder"}“`
+        : `„${F.name || "Folder"}“ je sad u svim kreativama`,
+      () => fcMoveFold(mid, fid, from, { order }),
+    );
+  }
   /* dijalog: novi folder / uredi folder (naziv, boja, brisanje).
      Isti dijalog koristi i General (notes.js): o = {F, color, save(name, color), del()} */
   let fcFD = null;
   function fcOpenFold(F, move) {
-    const mid = view.id;
+    const mid = view.id,
+      /* novi folder ide u folder koji je otvoren (u pregledu: folder te kreative) */
+      pid = view.fid && fcFolder(mid, view.fid) ? view.fid : null;
     foldDlg({
       F,
       color: FC_FCOL[fcFolders(mid).length % FC_FCOL.length],
@@ -13732,6 +13882,7 @@
             name,
             color,
             order: Math.max(0, ...fs.map((f) => f.order || 0)) + 1,
+            ...(pid ? { parentId: pid } : {}),
             createdBy: me ? me.id : null,
           },
         ]);
@@ -13744,23 +13895,50 @@
         else toast(`Folder „${name}“ je spreman. Prevuci kreative na njega.`);
       },
       del: async () => {
-        const n = creativesIn(mid, F.id).length;
-        if (view.name === "fc" && view.fid === F.id && !view.cid)
-          nav("fc-" + mid);
-        /* kreative zadržavaju folderId, pa ih „Poništi“ vraća baš u ovaj folder */
+        /* sadržaj ide jedan nivo naviše: podfolderi u roditelja (isti upis), kreative u
+           roditeljski folder; iz foldera u korenu kreative zadržavaju folderId (prikazuju
+           se u svim kreativama), pa ih „Poništi“ vraća baš u ovaj folder */
+        const U = fcUpId(mid, F.id),
+          UF = fcFolder(mid, U),
+          kids = fcSubs(mid, F.id).map((f) => f.id),
+          L = creativesIn(mid, F.id),
+          n = L.length;
+        if (view.name === "fc" && view.fid === F.id && !view.cid) {
+          view.fid = U;
+          nav(fcHashOf(mid, U));
+        }
         const ok = await fcSaveFolders(mid, (fs) =>
-          fs.filter((f) => f.id !== F.id),
+          fs
+            .filter((f) => f.id !== F.id)
+            .map((f) => (kids.includes(f.id) ? { ...f, parentId: U } : f)),
         );
-        if (ok)
-          toast(
-            n
-              ? `Folder obrisan. ${n} ${fcWord(n)} ${fcJe(n)} sad u svim kreativama.`
-              : "Folder obrisan",
-            () =>
-              fcSaveFolders(mid, (fs) =>
-                fs.some((f) => f.id === F.id) ? fs : [...fs, F],
+        if (!ok) return;
+        if (U) L.forEach((c) => fcMoveTo(c, U, true, true));
+        toast(
+          UF
+            ? n || kids.length
+              ? `Folder obrisan. Sadržaj je sad u „${UF.name || "Folder"}“.`
+              : "Folder obrisan"
+            : kids.length
+              ? "Folder obrisan. Sadržaj je sad u svim kreativama."
+              : n
+                ? `Folder obrisan. ${n} ${fcWord(n)} ${fcJe(n)} sad u svim kreativama.`
+                : "Folder obrisan",
+          async () => {
+            const ok2 = await fcSaveFolders(mid, (fs) =>
+              (fs.some((f) => f.id === F.id) ? fs : [...fs, F]).map((f) =>
+                kids.includes(f.id) && (f.parentId || null) === U
+                  ? { ...f, parentId: F.id }
+                  : f,
               ),
-          );
+            );
+            if (ok2 && U)
+              L.forEach((c) => {
+                const x = S.creatives.find((y) => y.id === c.id);
+                if (x && (x.folderId || null) === U) fcMoveTo(x, F.id, true);
+              });
+          },
+        );
       },
     });
   }
@@ -13880,15 +14058,35 @@
     }
     fcMoveTo(c, v || null);
   });
-  /* prevlačenje kartice (miš) na folder, ili na „Sve kreative“ dok je folder otvoren */
-  let fcDragId = null;
-  const fcDropAt = (e) =>
-    fcDragId && e.target.closest
-      ? e.target.closest("[data-fcf], [data-fcf-up]")
-      : null;
+  /* prevlačenje kartice (miš) na folder, ili na „nazad“ dok je folder otvoren.
+     Folder se isto prevlači u drugi folder (ne u sebe ni u folder ispod sebe). */
+  let fcDragId = null,
+    fcDragF = null;
+  function fcDropAt(e) {
+    if (!(fcDragId || fcDragF) || !e.target.closest) return null;
+    const t = e.target.closest("[data-fcf], [data-fcf-up]");
+    if (!t || !fcDragF) return t;
+    const to = t.dataset.fcf || t.dataset.fcfUp || null;
+    return fcDesc(view.id, fcDragF).has(to) ||
+      fcUpId(view.id, fcDragF) === (fcFolder(view.id, to) ? to : null)
+      ? null
+      : t;
+  }
   const fcDropOff = () =>
     $$("#fcBody .drop").forEach((x) => x.classList.remove("drop"));
   $("#fcBody").addEventListener("dragstart", (e) => {
+    const fo = e.target.closest && e.target.closest(".fcf[data-fcf]");
+    if (fo && e.dataTransfer) {
+      fcDragF = fo.dataset.fcf;
+      e.dataTransfer.effectAllowed = "move";
+      e.dataTransfer.setData("text/x-skeylo-fcf", fcDragF);
+      fcHover(null);
+      requestAnimationFrame(() => {
+        fo.classList.add("drag");
+        $("#fcBody").classList.add("dragging");
+      });
+      return;
+    }
     const card = e.target.closest && e.target.closest(".fcc[data-fcid]");
     if (!card || !e.dataTransfer) return;
     fcDragId = card.dataset.fcid;
@@ -13904,13 +14102,20 @@
      dragend ne stigne do #fcBody: stanje se čisti i na drop i na nivou prozora */
   function fcDragEnd() {
     fcDragId = null;
+    fcDragF = null;
     fcDropOff();
-    $$("#fcBody .fcc.drag").forEach((x) => x.classList.remove("drag"));
+    $$("#fcBody :is(.fcc, .fcf).drag").forEach((x) =>
+      x.classList.remove("drag"),
+    );
     $("#fcBody").classList.remove("dragging");
   }
   $("#fcBody").addEventListener("dragend", fcDragEnd);
-  addEventListener("dragend", () => fcDragId && fcDragEnd(), true);
-  addEventListener("drop", () => fcDragId && setTimeout(fcDragEnd), true);
+  addEventListener("dragend", () => (fcDragId || fcDragF) && fcDragEnd(), true);
+  addEventListener(
+    "drop",
+    () => (fcDragId || fcDragF) && setTimeout(fcDragEnd),
+    true,
+  );
   $("#fcBody").addEventListener("dragover", (e) => {
     const t = fcDropAt(e);
     if (!t) return;
@@ -13929,9 +14134,12 @@
     const t = fcDropAt(e);
     if (!t) return;
     e.preventDefault();
-    const c = S.creatives.find((x) => x.id === fcDragId);
+    const to = t.dataset.fcf || t.dataset.fcfUp || null,
+      fid = fcDragF,
+      c = fcDragId && S.creatives.find((x) => x.id === fcDragId);
     fcDragEnd();
-    fcMoveTo(c, t.dataset.fcf || null);
+    if (fid) fcMoveFold(view.id, fid, to);
+    else fcMoveTo(c, to);
   });
 
   if (fine) {
