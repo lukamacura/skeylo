@@ -11,10 +11,10 @@ Jedna Telegram grupa ("Skeylo tim") u kojoj sva četvorica vide šta se dešava 
  Telegram dugme / komanda ──► n8n "Dugmići" ──► os.tg_in() ─┘
 ```
 
-## Utišano (od 8. 12. 2026)
+## Utišavanje
 
-**Skeylo grupa trenutno ćuti** (`tg.cfg mute = 'skeylo'`, migracija `tg_mute_segments`, `skeylo-mute.sql`). ILS poruke i dalje idu.
-Utišane poruke se upisuju u `tg.out` sa `err = 'utišano'`, pa se posle uključivanja ništa staro ne šalje.
+**Od 12. 12. 2026 rade obe grupe** (`tg.cfg mute = ''`). Skeylo grupa je ćutala od 8. do 12. 12. dok se u n8n-u nije sredio If (vidi „ILS CRM → Telegram“).
+Utišavanje po segmentu: `tg.cfg mute` (migracija `tg_mute_segments`, `skeylo-mute.sql`). Utišane poruke se upisuju u `tg.out` sa `err = 'utišano'`, pa se posle uključivanja ništa staro ne šalje.
 
 ```sql
 update tg.cfg set v = ''           where k = 'mute';  -- Skeylo ponovo radi
@@ -72,7 +72,8 @@ Isti webhook nosi i poruke iz CRM-a Infinity Laser-a. Svaki POST ima polje **`se
 }
 ```
 
-- n8n: posle Webhook-a **If** `{{ $json.body.segment }}` is equal to `ils` → Telegram node sa ILS chat ID-jem; false → postojeći tok (chat = `{{ $json.body.chat_id }}`).
+- n8n (stanje 12. 12. 2026): posle Webhook-a **If** `{{ $json.body.segment }}` **contains** `skeylo` → true: Telegram u Skeylo grupu (chat = `{{ $json.body.chat_id }}`); false: Telegram node sa ILS chat ID-jem (grupa „ILS Appointments“, `-1004293366682`).
+- Sa „is equal to“ je If stalno išao u false, pa su i Skeylo poruke završavale u ILS grupi; sa „contains“ radi. Posle svake izmene If-a pošalji test po segmentima (vidi „Kad nešto ne radi“).
 - `chat_id` je i za `ils` Skeylo grupa, da poruka ne propadne dok If ne postoji. ILS chat ID se upisuje u n8n, ne u bazu.
 - Kreative: trigger `creatives_tg` (`tg.on_creative`) šalje odmah posle uploada ili nove verzije. Ako je za istog klijenta poruka o kreativama otišla u poslednja 3 min, kreativa ostaje za `tg.scan_crm()` (u `tg.tick`, posle 2 min mira), koji ostatak serije šalje kao jednu poruku. Izveštaje šalje samo `tg.scan_crm()`, 2–7 min posle objave. Već postojeće kreative i izveštaji su označeni kao viđeni (`tg.seen`, ključevi `crm:cr:{id}:v{n}`, `crm:rp:{id}`, ne brišu se posle 90 dana).
 - Koji klijenti: `update tg.cfg set v = 'ils' where k = 'crm_clients';` (lista sa zarezom; segment = id klijenta).
@@ -190,5 +191,10 @@ join cron.job j using (jobid) where j.jobname = 'tg-tick' order by start_time de
 - `err` = `HTTP 500` → otvori n8n → Executions, greška je u Telegram nodu (najčešće pogrešan token ili bot nije u grupi).
 - Grupa je promenila ID (postala supergrupa) → ponovo `/povezi KOD`.
 - Neuspela poruka se pokušava do 5 puta u naredna 3 sata, posle toga odustaje (stari podsetnik nema smisla).
-- Privremeno utišati: `update tg.cfg set v = 'skeylo,ils' where k = 'mute';` (vidi „Utišano“ gore).
+- Poruka stigla u pogrešnu grupu → n8n vraća Telegramov odgovor, pa se iz baze vidi gde je stvarno otišla:
+  `select o.id, o.segment, (r.content::jsonb)->'result'->'chat'->>'title' from tg.out o join net._http_response r on r.id = o.req_id order by o.id desc limit 10;`
+  (pg_net posle nekog vremena briše stare odgovore, pa ovo radi samo za skorije poruke).
+- Test po segmentima (posle brisati redove `kind = 'test'` iz `tg.out`):
+  `select tg.push('test:ils:' || extract(epoch from now())::bigint, 'test', 'ILS test', null, null, false, 'ils'), tg.push('test:skeylo:' || extract(epoch from now())::bigint, 'test', 'Skeylo test', null, null, false, 'skeylo');`
+- Privremeno utišati: `update tg.cfg set v = 'skeylo,ils' where k = 'mute';` (vidi „Utišavanje“ gore).
 - Sve ugasiti zauvek: `select cron.unschedule('tg-tick'); update tg.cfg set v = '' where k = 'webhook_url';`
