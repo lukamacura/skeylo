@@ -25,7 +25,7 @@ const COLORS =
 
 /* Markdown u redu -> HTML: **b**, *i* / _i_, ~~s~~, `kod`, [tekst](https://…),
    <span data-c="boja">…</span> (boja teksta iz OS-a) */
-function inline(src: string): string {
+export function inline(src: string): string {
   const keep: string[] = [];
   const hold = (html: string) => `\u0000${keep.push(html) - 1}\u0000`;
   let s = src.replace(/`([^`\n]+)`/g, (_, c) => hold(`<code>${esc(c)}</code>`));

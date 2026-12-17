@@ -11,17 +11,37 @@ export const OS_SCHEMA = {
   version: 1,
 
   /* faze skripte (scripts.status), redom kroz pipeline.
-     name = naziv u OS-u, client = naziv za klijenta u CRM-u, color = boja oznake u OS-u */
+     name = naziv u OS-u, client = naziv za klijenta u CRM-u, color = boja oznake u OS-u,
+     hint = ko radi (engleski, za uputstvo MCP v2) */
   statuses: [
-    { id: "write", name: "To Write", client: "Pisanje", color: "#a39a90" },
+    {
+      id: "write",
+      name: "To Write",
+      client: "Pisanje",
+      color: "#a39a90",
+      hint: "Filip writes",
+    },
     {
       id: "schedule",
       name: "To Schedule",
       client: "Zakazivanje",
       color: "#e0679a",
+      hint: "Nina plans",
     },
-    { id: "record", name: "To Record", client: "Snimanje", color: "#5b9cf0" },
-    { id: "edit", name: "To Edit", client: "Montaža", color: "#e3b341" },
+    {
+      id: "record",
+      name: "To Record",
+      client: "Snimanje",
+      color: "#5b9cf0",
+      hint: "Mihajlo shoots",
+    },
+    {
+      id: "edit",
+      name: "To Edit",
+      client: "Montaža",
+      color: "#e3b341",
+      hint: "Mihajlo edits",
+    },
     {
       id: "upload",
       name: "To Meta Upload",
@@ -33,6 +53,7 @@ export const OS_SCHEMA = {
       name: "Meta Uploaded",
       client: "Objavljeno",
       color: "#4fbf7f",
+      hint: "Filip uploaded to Ads",
     },
   ],
 
@@ -75,6 +96,15 @@ export const OS_COLS = {
   finances: "finances", // stara podela meseca (čita se uživo)
   expenses: "expenses", // stari troškovi (čita se uživo)
   models: "models", // samo ime ide kroz MCP, nikad telefon ni Instagram
+  entities: "entities", // scene dana snimanja (Cockpit)
+  dayItems: "dayItems", // pauze i prevoz na danu snimanja
+  days: "days", // dan snimanja (id = datum): orgDone
+  noteFolders: "noteFolders", // folderi u General-u
+  files: "files", // fajlovi u General-u (os-assets)
+  angles: "angles", // uglovi skripti po klijentu
+  goals: "goals", // Top Goals
+  cpages: "cpages", // stranice o klijentu (Client Platform)
+  leads: "leads", // prodajni leadovi Skeylo-a (kontakti ne idu kroz MCP)
 } as const;
 
 /* Ove kolekcije MCP nikad ne čita ni piše. */

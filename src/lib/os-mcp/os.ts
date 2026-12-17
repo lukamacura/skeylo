@@ -162,16 +162,18 @@ export async function dbSchemaVersion(sb: OsClient): Promise<number | null> {
 
 /* ---------------- upis ---------------- */
 
+/* expect_v (MCP v2): upis samo ako je dokument i dalje na toj verziji (os.docs.v), inače 'conflict' */
 export type Op =
-  | { op: "set"; col: string; id: string; data: Data }
+  | { op: "set"; col: string; id: string; data: Data; expect_v?: number }
   | {
       op: "patch";
       col: string;
       id: string;
       data: Data;
       expect?: { field: string; value: string };
+      expect_v?: number;
     }
-  | { op: "delete"; col: string; id: string };
+  | { op: "delete"; col: string; id: string; expect_v?: number };
 
 const WRITE_ERR: [RegExp, (m: RegExpExecArray, me: Me) => string][] = [
   [

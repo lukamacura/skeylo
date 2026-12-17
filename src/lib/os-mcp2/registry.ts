@@ -1,0 +1,2194 @@
+// Registar entiteta Skeylo OS MCP v2. Svih 9 alata radi nad njim: novo polje ili modul u OS-u
+// ulazi ovde jednim redom, bez novog alata. Spisak sa oznakama je u docs/os/MCP-v2.md.
+//
+// Polje: k = ime za Claude-a, t = tip, db = ključ u os.docs.data (ako nije isti), w = upisivo
+// (1) ili samo pri pravljenju ("c"), cv = vidi ga klijent u CRM-u, req = obavezno pri
+// pravljenju, long = dug tekst (nikad u listi), heavy = samo kad se traži u fields.
+// Sve što nije u registru nijedan alat ne vraća: vault, kontakti modela i leadova, kontakt
+// sa /sastanak (tasks.call), javni link foldera (share), putanje fajlova u Storage-u.
+import { OS_COLS, OS_SCHEMA, REPORT_CHUNK } from "@/lib/os-schema";
+import { scriptBody, sig } from "@/lib/os-mcp/markdown";
+import {
+  byClaude,
+  doc,
+  docs,
+  newId,
+  type Data,
+  type Doc,
+  type Me,
+  type Op,
+} from "@/lib/os-mcp/os";
+import type { Ctx } from "./ctx";
+import { scheduleOps } from "./schedule";
+import { htmlView, mdView } from "./text";
+import { arr, bad, DATE, fold, MONTHS, num, stamp, str, today } from "./util";
+
+export type FT =
+  | "str"
+  | "text"
+  | "md"
+  | "html"
+  | "num"
+  | "bool"
+  | "date"
+  | "datetime"
+  | "time"
+  | "enum"
+  | "client"
+  | "period"
+  | "person"
+  | "persons"
+  | "models"
+  | "ref"
+  | "stamp";
+
+export type Field = {
+  k: string;
+  t: FT;
+  db?: string;
+  w?: 1 | "c";
+  cv?: 1;
+  req?: 1;
+  long?: 1;
+  heavy?: 1;
+  vals?: readonly string[];
+  ref?: string;
+  note?: string;
+  /* vrednost za prikaz (i za where nad izvedenim poljima) */
+  get?: (d: Data, x: Ctx, doc: Doc) => unknown | Promise<unknown>;
+  /* upis: vraća deo dokumenta (umesto {db: vrednost}) */
+  set?: (v: unknown, x: Ctx, w: WCtx) => Data | Promise<Data>;
+  /* text_edits/append: md = Markdown iz OS-a (boje ostaju), html = HTML viđen kao Markdown,
+     plain = tekst kakav jeste, script = tekst skripte (md ili body) */
+  edit?: "md" | "html" | "plain" | "script";
+};
+
+/* stanje jednog zapisa dok se gradi upis */
+export type WCtx = {
+  cur: Doc | null;
+  input: Data;
+  clientId: string;
+  periodId: string;
+  data: Data; // ono što je do sada izračunato
+};
+
+export type Pre = {
+  clientIds?: string[];
+  periodIds?: string[];
+  ids?: string[];
+};
+
+export type Entity = {
+  name: string;
+  col: string;
+  cols?: string[]; // kad entitet živi u više kolekcija (komentari)
+  title: string;
+  text?: string; // glavni dug tekst (section, text_edits)
+  scope?: "client" | "period";
+  list: string[];
+  ops: string; // c = pravi, u = menja, d = briše
+  desc: string;
+  cv?: string;
+  defaults?: Data; // podrazumevani where (npr. samo otvoreni taskovi)
+  sort?: (a: Doc, b: Doc) => number;
+  fields: Field[];
+  include?: Record<
+    string,
+    (x: Ctx, ds: Doc[]) => Promise<Map<string, unknown>>
+  >;
+  load?: (x: Ctx, pre: Pre) => Promise<Doc[]>;
+  /* ključevi data koji su dovoljni za liste (bez dugog teksta): os_find ih čita umesto celog zapisa */
+  light?: string[];
+  /* upis: gradi ops (podrazumevano set/patch/delete jednog dokumenta) */
+  create?: (x: Ctx, w: WCtx, id: string) => Promise<Op[]>;
+  update?: (x: Ctx, w: WCtx, cur: Doc) => Promise<Op[]>;
+  remove?: (x: Ctx, cur: Doc) => Promise<Op[]>;
+  /* posle svih ops jednog poziva (npr. raspored snimanja) */
+  after?: (x: Ctx, ops: Op[], before: Doc[]) => Promise<Op[]>;
+  noStamp?: 1; // dokumenti bez updatedAt/updatedBy
+  idName?: string; // kad id ima značenje (shoot_day: datum)
+};
+
+/* ---------------- pomoćno ---------------- */
+
+const by = (me: Me) => byClaude(me);
+const stampOf = (x: Ctx) => ({ updatedAt: Date.now(), updatedBy: by(x.me) });
+const created = (x: Ctx) => {
+  const t = Date.now();
+  return { createdAt: t, createdBy: x.me.slug, order: t };
+};
+const statusIds = (): string[] => OS_SCHEMA.statuses.map((s) => s.id);
+const statusIx = (id: unknown) => {
+  const i = statusIds().indexOf(str(id) || "write");
+  return i < 0 ? 99 : i;
+};
+const byOrder = (a: Doc, b: Doc) =>
+  num(a.d.order) - num(b.d.order) || num(a.d.createdAt) - num(b.d.createdAt);
+const byDateTime = (a: Doc, b: Doc) =>
+  (str(a.d.date) + str(a.d.start)).localeCompare(
+    str(b.d.date) + str(b.d.start),
+  ) || num(a.d.dayOrder) - num(b.d.dayOrder);
+
+/* id zapisa iz imena ili id-ja (pun ili prvih 8 znakova) unutar opsega */
+export async function refId(
+  x: Ctx,
+  entity: string,
+  arg: unknown,
+  scope?: { clientId?: string; filter?: (d: Doc) => boolean },
+): Promise<string> {
+  const a = str(arg).trim();
+  if (!a) return "";
+  const E = ENTITY[entity];
+  const list = (
+    await loadEntity(
+      x,
+      E,
+      scope?.clientId ? { clientIds: [scope.clientId] } : {},
+    )
+  ).filter((d) => !scope?.filter || scope.filter(d));
+  const exact = list.find((d) => d.id === a);
+  if (exact) return exact.id;
+  const pre = a.length >= 4 ? list.filter((d) => d.id.startsWith(a)) : [];
+  if (pre.length === 1) return pre[0].id;
+  const f = fold(a);
+  const named = list.filter((d) => fold(d.d[fieldDb(E, E.title)]) === f);
+  if (named.length === 1) return named[0].id;
+  const part = named.length
+    ? named
+    : list.filter((d) => fold(d.d[fieldDb(E, E.title)]).includes(f));
+  if (part.length === 1) return part[0].id;
+  return bad(
+    `${E.name} '${a}' ${
+      part.length
+        ? `matches ${part.length}: ${part
+            .slice(0, 8)
+            .map(
+              (d) => `${str(d.d[fieldDb(E, E.title)])} (${d.id.slice(0, 8)})`,
+            )
+            .join(", ")}`
+        : "not found"
+    }.`,
+  );
+}
+
+export const fieldDb = (E: Entity, k: string) => {
+  const f = E.fields.find((x) => x.k === k);
+  return f ? f.db || f.k : k;
+};
+
+/* učitavanje svih dokumenata entiteta (uz filtere koje baza može da primeni) */
+export async function loadEntity(
+  x: Ctx,
+  E: Entity,
+  pre: Pre = {},
+  light = false,
+): Promise<Doc[]> {
+  if (E.load) return E.load(x, pre);
+  const cols = E.cols || [E.col];
+  if (light && E.light) {
+    const sel = "id,v," + E.light.map((k) => `${k}:data->${k}`).join(",");
+    const out: Doc[] = [];
+    for (const c of cols)
+      for (let from = 0; ; from += 1000) {
+        let q = x.sb.from("docs").select(sel).eq("col", c);
+        if (pre.ids) q = q.in("id", pre.ids);
+        if (pre.clientIds && pre.clientIds.length === 1)
+          q = q.eq("client_id", pre.clientIds[0]);
+        else if (pre.clientIds) q = q.in("client_id", pre.clientIds);
+        if (pre.periodIds && E.scope === "period")
+          q = q.in("data->>monthId", pre.periodIds);
+        const { data, error } = await q.order("id").range(from, from + 999);
+        if (error) throw error;
+        for (const r of (data || []) as unknown as Data[]) {
+          const d: Data = { __col: c };
+          for (const k of E.light)
+            if (r[k] !== null && r[k] !== undefined) d[k] = r[k];
+          out.push({ id: str(r.id), v: num(r.v), d });
+        }
+        if (!data || data.length < 1000) break;
+      }
+    return out;
+  }
+  const out = await Promise.all(
+    cols.map((c) =>
+      docs(x.sb, c, (q) => {
+        let r = q;
+        if (pre.ids) r = r.in("id", pre.ids);
+        if (pre.clientIds && pre.clientIds.length === 1)
+          r = r.eq("client_id", pre.clientIds[0]);
+        else if (pre.clientIds) r = r.in("client_id", pre.clientIds);
+        if (pre.periodIds && E.scope === "period")
+          r = r.in("data->>monthId", pre.periodIds);
+        return r;
+      }).then((ds) => ds.map((d) => ({ ...d, d: { ...d.d, __col: c } }))),
+    ),
+  );
+  return out.flat();
+}
+
+/* ---------------- polja koja se ponavljaju ---------------- */
+
+const fClient = (w: 1 | "c" = "c", req = true): Field => ({
+  k: "client",
+  t: "client",
+  db: "clientId",
+  w,
+  ...(req ? { req: 1 as const } : {}),
+});
+const fPeriod = (w: 1 | "c" = 1): Field => ({
+  k: "period",
+  t: "period",
+  db: "monthId",
+  w,
+  note: "default current",
+});
+const fCreated: Field = { k: "created", t: "stamp", db: "createdAt" };
+const fUpdated: Field = { k: "updated", t: "stamp", db: "updatedAt" };
+
+/* ---------------- skripta: tekst ---------------- */
+
+/* tekst skripte kao Markdown: md kad odgovara body-ju (OS editor), inače iz body-ja */
+export function scriptMarkdown(d: Data, colors: boolean): string {
+  const body = str(d.body);
+  if (typeof d.md === "string" && d.mdSig === sig(body))
+    return colors ? d.md : mdView(d.md).text;
+  return htmlView(body, colors).text;
+}
+export const scriptHasMd = (d: Data) =>
+  typeof d.md === "string" && d.mdSig === sig(str(d.body));
+
+/* kraj kolone faze u periodu, kao kad se skripta prevuče u OS-u */
+async function endOrder(
+  x: Ctx,
+  monthId: string,
+  status: string,
+  taken: Map<string, number>,
+) {
+  const k = monthId + "|" + status;
+  if (!taken.has(k)) {
+    const peers = await docs(x.sb, OS_COLS.scripts, (q) =>
+      q.eq("data->>monthId", monthId),
+    );
+    taken.set(
+      k,
+      peers
+        .filter((s) => (str(s.d.status) || "write") === status)
+        .reduce((m, s) => Math.max(m, num(s.d.order)), 0),
+    );
+  }
+  const o = (taken.get(k) || 0) + 1000;
+  taken.set(k, o);
+  return o;
+}
+
+/* ---------------- entiteti ---------------- */
+
+const E_CLIENT: Entity = {
+  name: "client",
+  col: OS_COLS.clients,
+  title: "name",
+  list: ["id", "name", "kind"],
+  ops: "cu",
+  desc: "client (alias in os_overview)",
+  cv: "name",
+  sort: byOrder,
+  fields: [
+    { k: "name", t: "str", w: 1, cv: 1, req: 1 },
+    {
+      k: "kind",
+      t: "enum",
+      w: "c",
+      vals: ["client", "internal"],
+      note: "default client",
+    },
+    { k: "color", t: "str", w: 1 },
+    { k: "order", t: "num", w: 1 },
+    { k: "logo", t: "str" },
+  ],
+  /* kao OS: novi klijent dobija Client Platform i tekući mesec */
+  async create(x, w, id) {
+    const all = await x.clients();
+    const t = Date.now();
+    const d = new Date(today() + "T12:00:00Z");
+    const data = {
+      kind: "client",
+      color: "#4fbfa8",
+      order: all.reduce((a, c) => Math.max(a, num(c.d.order)), 0) + 1,
+      ...w.data,
+      updatedBy: by(x.me),
+    };
+    return [
+      { op: "set", col: OS_COLS.clients, id, data },
+      {
+        op: "set",
+        col: OS_COLS.items,
+        id: newId(),
+        data: {
+          clientId: id,
+          type: "platform",
+          title: "Client Platform",
+          order: 0,
+        },
+      },
+      {
+        op: "set",
+        col: OS_COLS.items,
+        id: newId(),
+        data: {
+          clientId: id,
+          type: "month",
+          title: MONTHS[d.getUTCMonth()],
+          year: d.getUTCFullYear(),
+          month: d.getUTCMonth() + 1,
+          order: t,
+          createdBy: x.me.slug,
+        },
+      },
+    ];
+  },
+};
+
+const E_PERIOD: Entity = {
+  name: "period",
+  col: OS_COLS.items,
+  title: "title",
+  scope: "client",
+  list: ["id", "title", "type"],
+  ops: "cu",
+  desc: "month, cycle, platform or project of a client",
+  cv: "title",
+  fields: [
+    fClient(),
+    {
+      k: "type",
+      t: "enum",
+      w: "c",
+      vals: OS_SCHEMA.periodTypes,
+      note: "default month",
+    },
+    {
+      k: "title",
+      t: "str",
+      w: 1,
+      cv: 1,
+      note: "month: default month name",
+      get: (d, x, doc) => x.periodLabel(doc),
+    },
+    { k: "year", t: "num", w: 1 },
+    {
+      k: "month",
+      t: "num",
+      w: 1,
+      note: '1-12; or month "2027-01" sets year too',
+      set: (v) => {
+        const m = /^(\d{4})-(\d{1,2})$/.exec(str(v));
+        if (m) return { year: +m[1], month: +m[2] };
+        const n = num(v);
+        if (!(n >= 1 && n <= 12)) bad("month: 1-12 or YYYY-MM.");
+        return { month: n };
+      },
+    },
+    { k: "order", t: "num", w: 1 },
+    {
+      k: "current",
+      t: "bool",
+      get: async (d, x, doc) =>
+        (await x.current(str(d.clientId)))?.id === doc.id,
+    },
+  ],
+  load: async (x, pre) =>
+    (await x.periods()).filter(
+      (p) =>
+        (!pre.clientIds || pre.clientIds.includes(str(p.d.clientId))) &&
+        (!pre.ids || pre.ids.includes(p.id)),
+    ),
+  sort: (a, b) =>
+    str(a.d.clientId).localeCompare(str(b.d.clientId)) ||
+    (OS_SCHEMA.periodTypes as readonly string[]).indexOf(str(a.d.type)) -
+      (OS_SCHEMA.periodTypes as readonly string[]).indexOf(str(b.d.type)) ||
+    num(a.d.year) * 12 +
+      num(a.d.month) -
+      (num(b.d.year) * 12 + num(b.d.month)) ||
+    num(a.d.order) - num(b.d.order),
+  async create(x, w, id) {
+    const d = { type: "month", ...w.data } as Data;
+    if (d.type === "month") {
+      const t = today();
+      const year = num(d.year) || +t.slice(0, 4);
+      const month = num(d.month);
+      if (!(month >= 1 && month <= 12))
+        bad("A month period needs month (1-12 or YYYY-MM).");
+      const dup = (await x.periodsOf(w.clientId)).find(
+        (p) =>
+          p.d.type === "month" &&
+          num(p.d.year) === year &&
+          num(p.d.month) === month,
+      );
+      if (dup)
+        bad(
+          `${x.periodLabel(dup)} already exists for this client (${dup.id.slice(0, 8)}).`,
+        );
+      Object.assign(d, {
+        year,
+        month,
+        title: str(d.title) || MONTHS[month - 1],
+      });
+    } else if (!str(d.title)) bad("title is required for this period type.");
+    return [
+      {
+        op: "set",
+        col: OS_COLS.items,
+        id,
+        data: {
+          order: Date.now(),
+          createdBy: x.me.slug,
+          ...d,
+          clientId: w.clientId,
+        },
+      },
+    ];
+  },
+  noStamp: 1,
+};
+
+const E_SCRIPT: Entity = {
+  name: "script",
+  col: OS_COLS.scripts,
+  title: "title",
+  text: "text",
+  scope: "period",
+  list: ["id", "title", "status", "format"],
+  ops: "cud",
+  desc: "script in the Content Manager",
+  cv: "title, status, text, format",
+  sort: (a, b) =>
+    statusIx(a.d.status) - statusIx(b.d.status) ||
+    num(a.d.order) - num(b.d.order),
+  light: [
+    "title",
+    "status",
+    "format",
+    "angle",
+    "location",
+    "props",
+    "models",
+    "modelNames",
+    "clientId",
+    "monthId",
+    "order",
+    "createdAt",
+    "createdBy",
+    "updatedAt",
+    "updatedBy",
+  ],
+  fields: [
+    fClient(),
+    fPeriod(),
+    { k: "title", t: "str", w: 1, cv: 1, req: 1 },
+    {
+      k: "status",
+      t: "enum",
+      w: 1,
+      cv: 1,
+      vals: statusIds(),
+      note: "id, name or client name; default write",
+      get: (d) => str(d.status) || "write",
+    },
+    {
+      k: "format",
+      t: "enum",
+      w: 1,
+      cv: 1,
+      vals: OS_SCHEMA.formats.map((f) => f.name),
+    },
+    { k: "angle", t: "str", w: 1 },
+    { k: "location", t: "str", w: 1 },
+    { k: "props", t: "text", w: 1 },
+    {
+      k: "models",
+      t: "models",
+      w: 1,
+      note: "model names",
+      set: async (v, x) => {
+        const ids = await x.modelIds(v);
+        return { models: ids, modelNames: await x.modelNames(ids) };
+      },
+    },
+    {
+      k: "text",
+      t: "md",
+      w: 1,
+      cv: 1,
+      long: 1,
+      edit: "script",
+      get: (d) => scriptMarkdown(d, false),
+      set: (v) => scriptBody(str(v)),
+    },
+    fUpdated,
+    { k: "updatedBy", t: "str" },
+  ],
+  include: {
+    async comments(x, ds) {
+      const ids = ds.map((d) => d.id);
+      const cm = ids.length
+        ? await docs(x.sb, OS_COLS.comments, (q) =>
+            q.in("data->>scriptId", ids),
+          )
+        : [];
+      const m = new Map<string, unknown>();
+      for (const c of cm.sort(
+        (a, b) => num(a.d.createdAt) - num(b.d.createdAt),
+      )) {
+        const k = str(c.d.scriptId);
+        const l = (m.get(k) as unknown[]) || [];
+        l.push({
+          id: c.id.slice(0, 8),
+          author: str(c.d.authorName),
+          text: str(c.d.text),
+          quote: str(c.d.quote),
+          resolved: !!c.d.resolved,
+          at: stamp(c.d.createdAt),
+        });
+        m.set(k, l);
+      }
+      return m;
+    },
+  },
+  async create(x, w, id) {
+    const status = str(w.data.status) || "write";
+    const order = await endOrder(x, w.periodId, status, orderCache(x));
+    return [
+      {
+        op: "set",
+        col: OS_COLS.scripts,
+        id,
+        data: {
+          title: "",
+          status,
+          angle: "",
+          format: "",
+          models: [],
+          location: "",
+          props: "",
+          ...scriptBody(""),
+          ...w.data,
+          monthId: w.periodId,
+          clientId: w.clientId,
+          order,
+          createdBy: x.me.slug,
+          createdAt: Date.now(),
+          ...stampOf(x),
+        },
+      },
+    ];
+  },
+  async update(x, w, cur) {
+    const patch = { ...w.data };
+    const to = str(patch.status);
+    const month = str(patch.monthId) || str(cur.d.monthId);
+    if (
+      (to && to !== (str(cur.d.status) || "write")) ||
+      month !== str(cur.d.monthId)
+    )
+      patch.order = await endOrder(
+        x,
+        month,
+        to || str(cur.d.status) || "write",
+        orderCache(x),
+      );
+    const ops: Op[] = [
+      {
+        op: "patch",
+        col: OS_COLS.scripts,
+        id: cur.id,
+        data: { ...patch, ...stampOf(x) },
+      },
+    ];
+    // premeštena u drugi period: komentari idu sa njom
+    if (patch.monthId && patch.monthId !== cur.d.monthId) {
+      const cm = await docs(x.sb, OS_COLS.comments, (q) =>
+        q.eq("data->>scriptId", cur.id),
+      );
+      for (const c of cm)
+        ops.push({
+          op: "patch",
+          col: OS_COLS.comments,
+          id: c.id,
+          data: { monthId: patch.monthId },
+        });
+    }
+    return ops;
+  },
+};
+
+const orderCaches = new WeakMap<Ctx, Map<string, number>>();
+function orderCache(x: Ctx) {
+  let m = orderCaches.get(x);
+  if (!m) orderCaches.set(x, (m = new Map()));
+  return m;
+}
+
+/* naslov skripte ili kreative na koju se odnosi komentar */
+async function titlesOf(x: Ctx, col: string, ids: string[]) {
+  const key = col + ":" + ids.sort().join(",");
+  let m = titleCaches.get(x);
+  if (!m) titleCaches.set(x, (m = new Map()));
+  if (!m.has(key))
+    m.set(
+      key,
+      ids.length
+        ? docs(x.sb, col, (q) => q.in("id", ids)).then(
+            (ds) => new Map(ds.map((d) => [d.id, str(d.d.title)])),
+          )
+        : Promise.resolve(new Map()),
+    );
+  return m.get(key)!;
+}
+const titleCaches = new WeakMap<
+  Ctx,
+  Map<string, Promise<Map<string, string>>>
+>();
+const commentTargets = new WeakMap<Ctx, Promise<Map<string, string>>>();
+function targets(x: Ctx): Promise<Map<string, string>> {
+  let p = commentTargets.get(x);
+  if (!p) {
+    p = (async () => {
+      const [cm, ccm] = await Promise.all([
+        docs(x.sb, OS_COLS.comments),
+        docs(x.sb, OS_COLS.creativeComments),
+      ]);
+      const [st, ct] = await Promise.all([
+        titlesOf(x, OS_COLS.scripts, [
+          ...new Set(cm.map((c) => str(c.d.scriptId))),
+        ]),
+        titlesOf(x, OS_COLS.creatives, [
+          ...new Set(ccm.map((c) => str(c.d.creativeId))),
+        ]),
+      ]);
+      return new Map([...st, ...ct]);
+    })();
+    commentTargets.set(x, p);
+  }
+  return p;
+}
+
+const E_COMMENT: Entity = {
+  name: "comment",
+  col: OS_COLS.comments,
+  cols: [OS_COLS.comments, OS_COLS.creativeComments],
+  title: "text",
+  scope: "period",
+  list: ["id", "on", "author", "text"],
+  ops: "ud",
+  desc: "client comment on a script or creative",
+  cv: "all",
+  defaults: { resolved: false },
+  sort: (a, b) => num(b.d.createdAt) - num(a.d.createdAt),
+  fields: [
+    fClient("c", false),
+    { ...fPeriod(), w: undefined },
+    {
+      k: "kind",
+      t: "enum",
+      vals: ["script", "creative"],
+      get: (d) =>
+        d.__col === OS_COLS.creativeComments ? "creative" : "script",
+    },
+    {
+      k: "on",
+      t: "str",
+      note: "script or creative title",
+      get: async (d, x) =>
+        (await targets(x)).get(str(d.scriptId) || str(d.creativeId)) || "",
+    },
+    { k: "script", t: "ref", ref: "script", db: "scriptId" },
+    { k: "creative", t: "ref", ref: "creative", db: "creativeId" },
+    { k: "text", t: "text", cv: 1 },
+    { k: "quote", t: "text", cv: 1 },
+    { k: "author", t: "str", db: "authorName", cv: 1 },
+    { k: "second", t: "num", db: "at", note: "time in the video" },
+    {
+      k: "slide",
+      t: "num",
+      get: (d) => (typeof d.slide === "number" ? d.slide + 1 : ""),
+    },
+    {
+      k: "resolved",
+      t: "bool",
+      w: 1,
+      cv: 1,
+      set: (v, x) =>
+        v
+          ? { resolved: true, resolvedAt: Date.now(), resolvedBy: x.me.slug }
+          : { resolved: false, resolvedAt: null, resolvedBy: null },
+    },
+    fCreated,
+  ],
+  async update(x, w, cur) {
+    return [
+      {
+        op: "patch",
+        col: str(cur.d.__col) || OS_COLS.comments,
+        id: cur.id,
+        data: { ...w.data, updatedBy: by(x.me) },
+      },
+    ];
+  },
+  async remove(_x, cur) {
+    return [
+      { op: "delete", col: str(cur.d.__col) || OS_COLS.comments, id: cur.id },
+    ];
+  },
+};
+
+/* Final Creatives: folderi su u periodu (items.fcFolders) */
+async function fcFolders(x: Ctx, monthId: string): Promise<Data[]> {
+  return arr<Data>((await x.periodById(monthId))?.d.fcFolders).filter(
+    (f) => f && f.id,
+  );
+}
+const kindOf = (c: Data) => {
+  const fs = arr<Data>(c.files);
+  return (
+    str(c.kind) ||
+    (fs.length > 1
+      ? "carousel"
+      : /^video\//.test(str(fs[0]?.type))
+        ? "video"
+        : "image")
+  );
+};
+
+const E_CREATIVE: Entity = {
+  name: "creative",
+  col: OS_COLS.creatives,
+  title: "title",
+  scope: "period",
+  list: ["id", "title", "kind", "folder"],
+  ops: "ud",
+  desc: "final creative (files are uploaded in the OS)",
+  cv: "all",
+  sort: byOrder,
+  fields: [
+    fClient("c", false),
+    { ...fPeriod(), w: undefined },
+    { k: "title", t: "str", w: 1, cv: 1 },
+    {
+      k: "kind",
+      t: "enum",
+      vals: ["video", "image", "carousel"],
+      get: (d) => kindOf(d),
+    },
+    {
+      k: "folder",
+      t: "str",
+      w: 1,
+      cv: 1,
+      note: 'Final Creatives folder name, "" = none',
+      get: async (d, x) =>
+        str(
+          (await fcFolders(x, str(d.monthId))).find((f) => f.id === d.folderId)
+            ?.name,
+        ),
+      set: async (v, x, w) => {
+        const a = str(v).trim();
+        if (!a) return { folderId: null };
+        const fs = await fcFolders(x, str(w.cur?.d.monthId));
+        const hit =
+          fs.find((f) => f.id === a) ||
+          fs.filter((f) => fold(f.name) === fold(a)).at(0);
+        if (!hit)
+          bad(
+            `Folder '${a}' not found in this period. Folders: ${fs.map((f) => str(f.name)).join(", ") || "none"}.`,
+          );
+        return { folderId: hit!.id };
+      },
+    },
+    { k: "order", t: "num", w: 1, cv: 1 },
+    { k: "version", t: "num", db: "v", w: 1, cv: 1, get: (d) => num(d.v) || 1 },
+    { k: "files", t: "num", get: (d) => arr(d.files).length },
+    {
+      k: "fileList",
+      t: "text",
+      long: 1,
+      get: (d) =>
+        arr<Data>(d.files).map((f, i) => ({
+          n: i + 1,
+          name: str(f.name),
+          type: str(f.type),
+          mb: Math.round((num(f.size) / 1048576) * 10) / 10,
+          sec: f.dur ? Math.round(num(f.dur)) : 0,
+        })),
+    },
+    fCreated,
+  ],
+  include: {
+    async comments(x, ds) {
+      return byParent(x, OS_COLS.creativeComments, "creativeId", ds, (c) => ({
+        id: c.id.slice(0, 8),
+        author: str(c.d.authorName),
+        text: str(c.d.text),
+        second: c.d.at,
+        slide: typeof c.d.slide === "number" ? c.d.slide + 1 : null,
+        resolved: !!c.d.resolved,
+      }));
+    },
+    async notes(x, ds) {
+      return byParent(x, OS_COLS.creativeNotes, "creativeId", ds, (c) => ({
+        id: c.id.slice(0, 8),
+        author: str(c.d.authorName),
+        text: str(c.d.text),
+        second: c.d.at,
+        slide: typeof c.d.slide === "number" ? c.d.slide + 1 : null,
+        resolved: !!c.d.resolved,
+      }));
+    },
+  },
+};
+
+async function byParent(
+  x: Ctx,
+  col: string,
+  key: string,
+  ds: Doc[],
+  row: (d: Doc) => unknown,
+) {
+  const ids = ds.map((d) => d.id);
+  const list = ids.length
+    ? await docs(x.sb, col, (q) => q.in(`data->>${key}`, ids))
+    : [];
+  const m = new Map<string, unknown>();
+  for (const c of list.sort(
+    (a, b) => num(a.d.createdAt) - num(b.d.createdAt),
+  )) {
+    const k = str(c.d[key]);
+    m.set(k, [...((m.get(k) as unknown[]) || []), row(c)]);
+  }
+  return m;
+}
+
+const E_CREATIVE_NOTE: Entity = {
+  name: "creative_note",
+  col: OS_COLS.creativeNotes,
+  title: "text",
+  scope: "period",
+  list: ["id", "creative", "text"],
+  ops: "cud",
+  desc: "team note on a creative (client never sees it)",
+  cv: "never",
+  sort: (a, b) => num(a.d.createdAt) - num(b.d.createdAt),
+  fields: [
+    {
+      k: "creative",
+      t: "ref",
+      ref: "creative",
+      db: "creativeId",
+      w: "c",
+      req: 1,
+    },
+    { k: "text", t: "text", w: 1, req: 1 },
+    { k: "second", t: "num", db: "at", w: 1, note: "time in the video" },
+    {
+      k: "slide",
+      t: "num",
+      w: 1,
+      note: "carousel slide from 1",
+      get: (d) => (typeof d.slide === "number" ? d.slide + 1 : ""),
+      set: (v) => ({
+        slide: v === null || v === "" ? null : Math.max(0, num(v) - 1),
+      }),
+    },
+    { k: "resolved", t: "bool", w: 1 },
+    { k: "author", t: "str", db: "authorName" },
+    fCreated,
+  ],
+  async create(x, w, id) {
+    const cr = await doc(x.sb, OS_COLS.creatives, str(w.data.creativeId));
+    if (!cr) bad("creative not found.");
+    const t = Date.now();
+    return [
+      {
+        op: "set",
+        col: OS_COLS.creativeNotes,
+        id,
+        data: {
+          at: null,
+          slide: null,
+          resolved: false,
+          ...w.data,
+          clientId: cr!.d.clientId,
+          monthId: cr!.d.monthId,
+          author: "team",
+          authorId: x.me.slug,
+          authorName: x.me.name,
+          createdAt: t,
+          order: t,
+          updatedBy: by(x.me),
+        },
+      },
+    ];
+  },
+};
+
+/* scene i pauze menjaju raspored: posle upisa se preračunava za pogođene dane */
+async function shootAfter(x: Ctx, ops: Op[], before: Doc[]): Promise<Op[]> {
+  const touched = ops.filter(
+    (o) => o.col === OS_COLS.entities || o.col === OS_COLS.dayItems,
+  );
+  if (!touched.length) return [];
+  const dates = new Set<string>();
+  for (const b of before) if (str(b.d.date)) dates.add(str(b.d.date));
+  for (const o of touched)
+    if (o.op !== "delete" && str(o.data.date)) dates.add(str(o.data.date));
+  if (!dates.size) return [];
+  const ds = [...dates];
+  const [ents, items] = await Promise.all([
+    docs(x.sb, OS_COLS.entities, (q) => q.in("data->>date", ds)),
+    docs(x.sb, OS_COLS.dayItems, (q) => q.in("data->>date", ds)),
+  ]);
+  // stanje posle upisa
+  const apply = (list: Doc[], col: string) => {
+    const m = new Map(list.map((d) => [d.id, d]));
+    for (const o of touched) {
+      if (o.col !== col) continue;
+      if (o.op === "delete") m.delete(o.id);
+      else if (o.op === "set") m.set(o.id, { id: o.id, v: 0, d: o.data });
+      else {
+        const cur = m.get(o.id) || before.find((b) => b.id === o.id);
+        if (cur) m.set(o.id, { ...cur, d: { ...cur.d, ...o.data } });
+      }
+    }
+    return [...m.values()].filter((d) => dates.has(str(d.d.date)));
+  };
+  const E2 = apply(ents, OS_COLS.entities),
+    I2 = apply(items, OS_COLS.dayItems);
+  const pairs: [string, string][] = [];
+  const old = [
+    ...ents,
+    ...before.filter((b) => b.d.__col === OS_COLS.entities),
+  ];
+  for (const e of [...E2, ...old])
+    if (str(e.d.clientId) && dates.has(str(e.d.date)))
+      pairs.push([str(e.d.clientId), str(e.d.date)]);
+  // rasporedi tih dana koji možda više nemaju scene
+  const sch = await docs(x.sb, OS_COLS.schedules, (q) =>
+    q.in("data->>date", ds),
+  );
+  for (const s of sch) pairs.push([str(s.d.clientId), str(s.d.date)]);
+  return scheduleOps(x, pairs, E2, I2);
+}
+
+const COLORS_E = [
+  "#ff7eb6",
+  "#a98bff",
+  "#5b9cf0",
+  "#4fbfa8",
+  "#f3b04c",
+  "#ff8a65",
+  "#7fd1ff",
+  "#e0679a",
+];
+
+const E_SHOOT: Entity = {
+  name: "shoot",
+  col: OS_COLS.entities,
+  title: "name",
+  scope: "period",
+  list: ["id", "date", "start", "name"],
+  ops: "cud",
+  desc: "scene of a shoot day (the CRM schedule is rebuilt automatically)",
+  cv: "via the schedule",
+  sort: byDateTime,
+  fields: [
+    fClient("c", false),
+    fPeriod(),
+    { k: "script", t: "ref", ref: "script", db: "scriptId", w: 1 },
+    { k: "name", t: "str", w: 1, note: 'default "Script title · Location"' },
+    { k: "date", t: "date", w: 1, note: '"" = not scheduled' },
+    { k: "start", t: "time", w: 1 },
+    { k: "duration", t: "num", w: 1, note: "minutes" },
+    { k: "location", t: "str", w: 1 },
+    {
+      k: "models",
+      t: "models",
+      w: 1,
+      note: "model names",
+      set: async (v, x) => ({ models: await x.modelIds(v) }),
+    },
+    { k: "props", t: "text", w: 1 },
+    { k: "color", t: "str", w: 1 },
+    {
+      k: "shot",
+      t: "bool",
+      w: 1,
+      set: (v, x) =>
+        v
+          ? { shot: true, shotAt: Date.now(), shotBy: x.me.slug }
+          : { shot: false, shotAt: null, shotBy: null },
+    },
+    {
+      k: "lines",
+      t: "text",
+      db: "blockTexts",
+      long: 1,
+      note: "script lines of this scene",
+    },
+  ],
+  async create(x, w, id) {
+    let s: Doc | null = null;
+    if (w.data.scriptId)
+      s = await doc(x.sb, OS_COLS.scripts, str(w.data.scriptId));
+    const clientId = w.clientId || str(s?.d.clientId);
+    if (!clientId) bad("client or script is required.");
+    const monthId =
+      str(w.data.monthId) ||
+      str(s?.d.monthId) ||
+      str((await x.current(clientId))?.id);
+    const loc = str(w.data.location).trim();
+    const n = await docs(x.sb, OS_COLS.entities, (q) =>
+      q.eq("client_id", clientId),
+    );
+    const base = s
+      ? loc
+        ? `${str(s.d.title)} · ${loc}`
+        : str(s.d.title)
+      : "Scena";
+    const taken = new Set(
+      n.filter((e) => e.d.scriptId === s?.id).map((e) => str(e.d.name)),
+    );
+    let name = base;
+    for (let i = 2; taken.has(name); i++) name = `${base} ${i}`;
+    let dayOrder = 0;
+    if (str(w.data.date)) {
+      const same = await docs(x.sb, OS_COLS.entities, (q) =>
+        q.eq("data->>date", str(w.data.date)),
+      );
+      dayOrder =
+        same.reduce((m, e) => Math.max(m, num(e.d.dayOrder)), 0) + 1000;
+    }
+    return [
+      {
+        op: "set",
+        col: OS_COLS.entities,
+        id,
+        data: {
+          scriptId: "",
+          name,
+          color: COLORS_E[n.length % COLORS_E.length],
+          blocks: [],
+          blockTexts: [],
+          models: [],
+          props: "",
+          location: "",
+          duration: 30,
+          date: "",
+          start: "",
+          dayOrder,
+          ...w.data,
+          clientId,
+          monthId,
+          ...created(x),
+          ...stampOf(x),
+        },
+      },
+    ];
+  },
+  after: shootAfter,
+};
+
+const E_SHOOT_ITEM: Entity = {
+  name: "shoot_item",
+  col: OS_COLS.dayItems,
+  title: "label",
+  list: ["id", "date", "start", "kind", "duration"],
+  ops: "cud",
+  desc: "pause or travel on a shoot day",
+  cv: "via the schedule",
+  sort: byDateTime,
+  fields: [
+    { k: "date", t: "date", w: 1, req: 1 },
+    { k: "kind", t: "enum", w: 1, req: 1, vals: ["pause", "travel"] },
+    { k: "start", t: "time", w: 1 },
+    { k: "duration", t: "num", w: 1, note: "minutes" },
+    { k: "label", t: "str", w: 1 },
+  ],
+  async create(x, w, id) {
+    const same = await docs(x.sb, OS_COLS.dayItems, (q) =>
+      q.eq("data->>date", str(w.data.date)),
+    );
+    return [
+      {
+        op: "set",
+        col: OS_COLS.dayItems,
+        id,
+        data: {
+          duration: w.data.kind === "travel" ? 20 : 30,
+          start: "",
+          label: "",
+          dayOrder:
+            same.reduce((m, e) => Math.max(m, num(e.d.dayOrder)), 0) + 1000,
+          order: Date.now(),
+          ...w.data,
+        },
+      },
+    ];
+  },
+  after: shootAfter,
+  noStamp: 1,
+};
+
+const E_SHOOT_DAY: Entity = {
+  name: "shoot_day",
+  col: OS_COLS.days,
+  title: "date",
+  list: ["id", "done"],
+  ops: "u",
+  desc: "shoot day; id is the date. done = organisation finished (sends Telegram)",
+  idName: "date",
+  fields: [
+    { k: "date", t: "date", get: (_d, _x, doc) => doc.id },
+    {
+      k: "done",
+      t: "bool",
+      w: 1,
+      db: "orgDone",
+      set: (v, x) =>
+        v
+          ? { orgDone: true, orgDoneAt: Date.now(), orgDoneBy: x.me.slug }
+          : { orgDone: false },
+    },
+  ],
+  sort: (a, b) => a.id.localeCompare(b.id),
+  /* dan koji još nema zapis (v < 0) se pravi */
+  async update(_x, w, cur) {
+    return [
+      cur.v < 0
+        ? {
+            op: "set",
+            col: OS_COLS.days,
+            id: cur.id,
+            data: { order: Date.now(), ...w.data },
+          }
+        : { op: "patch", col: OS_COLS.days, id: cur.id, data: w.data },
+    ];
+  },
+  noStamp: 1,
+};
+
+const E_SCHEDULE: Entity = {
+  name: "schedule",
+  col: OS_COLS.schedules,
+  title: "date",
+  scope: "client",
+  list: ["id", "date", "start", "end", "scenes"],
+  ops: "",
+  desc: "client's shoot schedule in the CRM, built from shoot and shoot_item",
+  cv: "all",
+  sort: (a, b) => str(a.d.date).localeCompare(str(b.d.date)),
+  fields: [
+    fClient("c", false),
+    { k: "date", t: "date" },
+    { k: "start", t: "time" },
+    { k: "end", t: "time" },
+    {
+      k: "scenes",
+      t: "num",
+      get: (d) => arr<Data>(d.items).filter((i) => i.k === "scene").length,
+    },
+    { k: "models", t: "text", get: (d) => arr<string>(d.models).join(", ") },
+    {
+      k: "locations",
+      t: "text",
+      get: (d) => arr<string>(d.locations).join(", "),
+    },
+    {
+      k: "timeline",
+      t: "text",
+      long: 1,
+      get: (d) =>
+        arr<Data>(d.items).map((i) =>
+          i.k === "scene"
+            ? {
+                k: "scene",
+                start: i.start,
+                end: i.end,
+                title: i.title,
+                models: arr<string>(i.models).join(", "),
+                location: i.location,
+                props: i.props,
+              }
+            : { k: i.k, start: i.start, end: i.end },
+        ),
+    },
+  ],
+};
+
+/* izveštaj: HTML se čuva u delovima (reportChunks), kao u OS-u */
+function chunkOps(
+  id: string,
+  clientId: string,
+  html: string,
+): { ops: Op[]; n: number } {
+  const n = html ? Math.ceil(html.length / REPORT_CHUNK) : 0;
+  const ops: Op[] = [];
+  for (let i = 0; i < n; i++)
+    ops.push({
+      op: "set",
+      col: OS_COLS.reportChunks,
+      id: `${id}_${i}`,
+      data: {
+        reportId: id,
+        clientId,
+        i,
+        data: html.slice(i * REPORT_CHUNK, (i + 1) * REPORT_CHUNK),
+      },
+    });
+  return { ops, n };
+}
+async function reportHtml(x: Ctx, id: string) {
+  const cs = await docs(x.sb, OS_COLS.reportChunks, (q) =>
+    q.eq("data->>reportId", id),
+  );
+  return cs
+    .sort((a, b) => num(a.d.i) - num(b.d.i))
+    .map((c) => str(c.d.data))
+    .join("");
+}
+
+const E_REPORT: Entity = {
+  name: "report",
+  col: OS_COLS.reports,
+  title: "title",
+  text: "html",
+  scope: "period",
+  list: ["id", "title"],
+  ops: "cud",
+  desc: "report for the client (Loom and/or HTML)",
+  cv: "all",
+  sort: (a, b) => num(b.d.createdAt) - num(a.d.createdAt),
+  fields: [
+    fClient(),
+    fPeriod(),
+    { k: "title", t: "str", w: 1, cv: 1, req: 1 },
+    { k: "loom", t: "str", w: 1, cv: 1 },
+    { k: "href", t: "str", w: 1, cv: 1, note: "link instead of HTML" },
+    {
+      k: "html",
+      t: "html",
+      w: 1,
+      cv: 1,
+      long: 1,
+      heavy: 1,
+      edit: "plain",
+      get: async (_d, x, doc) => reportHtml(x, doc.id),
+      set: (v) => ({ __html: str(v) }),
+    },
+    { k: "written", t: "bool", get: (d) => num(d.chunks) > 0 },
+    fCreated,
+  ],
+  async create(x, w, id) {
+    const html = str(w.data.__html);
+    delete w.data.__html;
+    if (w.data.loom && !/^https:\/\//i.test(str(w.data.loom)))
+      bad("loom must start with https://.");
+    const { ops, n } = chunkOps(id, w.clientId, html);
+    const t = Date.now();
+    return [
+      ...ops,
+      {
+        op: "set",
+        col: OS_COLS.reports,
+        id,
+        data: {
+          loom: "",
+          ...w.data,
+          monthId: w.periodId,
+          clientId: w.clientId,
+          chunks: n,
+          size: html.length,
+          createdAt: t,
+          order: t,
+          createdBy: x.me.slug,
+          updatedBy: by(x.me),
+        },
+      },
+    ];
+  },
+  async update(x, w, cur) {
+    const patch = { ...w.data };
+    const ops: Op[] = [];
+    if ("__html" in patch) {
+      const html = str(patch.__html);
+      delete patch.__html;
+      const c = chunkOps(cur.id, str(cur.d.clientId), html);
+      const old = await docs(x.sb, OS_COLS.reportChunks, (q) =>
+        q.eq("data->>reportId", cur.id),
+      );
+      for (const o of old)
+        if (!c.ops.some((n) => n.id === o.id))
+          ops.push({ op: "delete", col: OS_COLS.reportChunks, id: o.id });
+      ops.push(...c.ops);
+      Object.assign(patch, { chunks: c.n, size: html.length });
+    }
+    ops.push({
+      op: "patch",
+      col: OS_COLS.reports,
+      id: cur.id,
+      data: { ...patch, updatedBy: by(x.me) },
+    });
+    return ops;
+  },
+};
+
+const E_TASK: Entity = {
+  name: "task",
+  col: OS_COLS.tasks,
+  title: "title",
+  scope: "client",
+  list: ["id", "title", "due", "assignees"],
+  ops: "cud",
+  desc: "task (due date) or event (start/end); new tasks post to Telegram",
+  cv: "never",
+  defaults: { done: false },
+  sort: (a, b) =>
+    (str(a.d.due) || str(a.d.start).slice(0, 10) || "9999").localeCompare(
+      str(b.d.due) || str(b.d.start).slice(0, 10) || "9999",
+    ) || num(a.d.createdAt) - num(b.d.createdAt),
+  fields: [
+    { k: "title", t: "str", w: 1, req: 1 },
+    { k: "assignees", t: "persons", w: 1, note: "names or me; default me" },
+    { ...fClient(1, false), note: "default Skeylo" },
+    {
+      k: "project",
+      t: "ref",
+      ref: "period",
+      db: "projectId",
+      w: 1,
+      note: "project period",
+    },
+    {
+      k: "due",
+      t: "date",
+      w: 1,
+      note: "task deadline; for events the start",
+      get: (d) => str(d.due) || str(d.start).replace("T", " "),
+    },
+    { k: "start", t: "datetime", w: 1, note: "event start YYYY-MM-DD HH:MM" },
+    { k: "end", t: "datetime", w: 1 },
+    {
+      k: "done",
+      t: "bool",
+      w: 1,
+      set: (v, x) =>
+        v
+          ? { done: true, doneAt: Date.now(), doneBy: x.me.slug }
+          : { done: false, doneAt: null, doneBy: x.me.slug },
+    },
+    { k: "kind", t: "enum", vals: ["task", "event", "none"] },
+    {
+      k: "late",
+      t: "bool",
+      get: (d) =>
+        !d.done && d.kind === "task" && !!d.due && str(d.due) < today(),
+    },
+    { k: "createdBy", t: "person" },
+    fCreated,
+  ],
+  async create(x, w, id) {
+    const d = { ...w.data };
+    if (d.due && d.start) bad("A task has due or start, not both.");
+    const kind = d.start ? "event" : d.due ? "task" : "none";
+    const assignees = d.assignees ?? [x.me.slug];
+    return [
+      {
+        op: "set",
+        col: OS_COLS.tasks,
+        id,
+        data: {
+          title: str(d.title),
+          assignees,
+          clientId: w.clientId || "skeylo",
+          projectId: str(d.projectId),
+          kind,
+          due: kind === "task" ? str(d.due) : "",
+          start: kind === "event" ? str(d.start) : "",
+          end: kind === "event" && str(d.end) >= str(d.start) ? str(d.end) : "",
+          done: false,
+          doneAt: null,
+          ...created(x),
+          updatedBy: by(x.me),
+        },
+      },
+    ];
+  },
+  async update(x, w, cur) {
+    const p = { ...w.data };
+    if ("due" in p) {
+      Object.assign(p, { kind: p.due ? "task" : "none", start: "", end: "" });
+    }
+    if ("start" in p) {
+      Object.assign(p, { kind: p.start ? "event" : "none", due: "" });
+      if (!("end" in p) || str(p.end) < str(p.start)) p.end = "";
+    }
+    return [
+      {
+        op: "patch",
+        col: OS_COLS.tasks,
+        id: cur.id,
+        data: { ...p, updatedBy: by(x.me) },
+      },
+    ];
+  },
+  noStamp: 1,
+};
+
+/* General: stranice, folderi, fajlovi. space = General (null) ili period (mesec/projekat) */
+const fSpace: Field = {
+  k: "space",
+  t: "str",
+  db: "spaceId",
+  w: 1,
+  note: '"General" or a period (client required)',
+  get: async (d, x) =>
+    d.spaceId
+      ? x.periodLabel(await x.periodById(d.spaceId)) || str(d.spaceId)
+      : "General",
+  set: async (v, x, w) => {
+    const a = str(v).trim();
+    if (!a || fold(a) === "general") return { spaceId: null };
+    if (!w.clientId) {
+      const p = (await x.periods()).find(
+        (q) => q.id === a || (a.length >= 4 && q.id.startsWith(a)),
+      );
+      if (p) return { spaceId: p.id };
+      bad("space: give client too, or the period id.");
+    }
+    return { spaceId: (await x.period(w.clientId, a)).id };
+  },
+};
+const fPrivate: Field = {
+  k: "private",
+  t: "bool",
+  db: "privateTo",
+  w: 1,
+  note: "only you see it",
+  get: (d) => !!d.privateTo,
+  set: (v, x) => ({ privateTo: v ? x.me.slug : null }),
+};
+
+const E_PAGE: Entity = {
+  name: "page",
+  col: OS_COLS.notes,
+  title: "title",
+  text: "content",
+  list: ["id", "title", "space"],
+  ops: "cud",
+  desc: "page in General, a project or a month",
+  cv: "never",
+  sort: byOrder,
+  fields: [
+    {
+      ...fClient(1, false),
+      db: "__client",
+      note: "only to resolve space",
+      get: () => "",
+    },
+    { k: "title", t: "str", w: 1, req: 1 },
+    { k: "icon", t: "str", w: 1 },
+    { k: "content", t: "md", db: "md", w: 1, long: 1, edit: "md" },
+    fSpace,
+    {
+      k: "parent",
+      t: "ref",
+      ref: "page",
+      db: "parentId",
+      w: 1,
+      note: "parent page",
+    },
+    { k: "folder", t: "ref", ref: "page_folder", db: "folderId", w: 1 },
+    fPrivate,
+    fUpdated,
+    { k: "updatedBy", t: "str" },
+  ],
+  include: {
+    async subpages(x, ds) {
+      const all = await loadEntity(x, E_PAGE);
+      const m = new Map<string, unknown>();
+      for (const d of ds)
+        m.set(
+          d.id,
+          all
+            .filter((p) => p.d.parentId === d.id)
+            .sort(byOrder)
+            .map((p) => [p.id.slice(0, 8), str(p.d.title)]),
+        );
+      return m;
+    },
+  },
+  async create(x, w, id) {
+    const d = { ...w.data };
+    delete d.__client;
+    const ops: Op[] = [];
+    if (d.parentId) {
+      const par = await doc(x.sb, OS_COLS.notes, str(d.parentId));
+      if (!par) bad("parent page not found.");
+      d.spaceId = par!.d.spaceId ?? null; // podstranica nasleđuje prostor roditelja
+      // kao u OS-u: veza ka podstranici u tekstu roditelja
+      const md = str(par!.d.md).replace(/\n+$/, "");
+      ops.push({
+        op: "patch",
+        col: OS_COLS.notes,
+        id: par!.id,
+        data: {
+          md:
+            (md ? md + "\n\n" : "") +
+            `[${str(d.title) || "Stranica"}](#g-${id})\n`,
+          ...stampOf(x),
+        },
+        expect_v: par!.v,
+      });
+    }
+    ops.unshift({
+      op: "set",
+      col: OS_COLS.notes,
+      id,
+      data: {
+        icon: "",
+        md: "",
+        parentId: null,
+        spaceId: null,
+        privateTo: null,
+        ...d,
+        ...created(x),
+        ...stampOf(x),
+      },
+    });
+    return ops;
+  },
+  async update(x, w, cur) {
+    const d = { ...w.data };
+    delete d.__client;
+    return [
+      {
+        op: "patch",
+        col: OS_COLS.notes,
+        id: cur.id,
+        data: { ...d, ...stampOf(x) },
+      },
+    ];
+  },
+  /* kao OS: sa stranicom idu podstranice, folderi u njima i fajlovi u tim folderima,
+     a veza iz teksta roditelja se briše */
+  async remove(x, cur) {
+    const [pages, folders, files] = await Promise.all([
+      docs(x.sb, OS_COLS.notes),
+      docs(x.sb, OS_COLS.noteFolders),
+      docs(x.sb, OS_COLS.files),
+    ]);
+    const P = [cur.id];
+    for (let k = 0; k < P.length; k++)
+      for (const p of pages) if (p.d.parentId === P[k]) P.push(p.id);
+    const F = folders
+      .filter((f) => P.includes(str(f.d.pageId)))
+      .map((f) => f.id);
+    for (let k = 0; k < F.length; k++)
+      for (const f of folders)
+        if (f.d.folderId === F[k] && !F.includes(f.id)) F.push(f.id);
+    const X = files
+      .filter((f) => F.includes(str(f.d.folderId)))
+      .map((f) => f.id);
+    const ops: Op[] = [
+      ...P.map((id) => ({ op: "delete" as const, col: OS_COLS.notes, id })),
+      ...F.map((id) => ({
+        op: "delete" as const,
+        col: OS_COLS.noteFolders,
+        id,
+      })),
+      ...X.map((id) => ({ op: "delete" as const, col: OS_COLS.files, id })),
+    ];
+    const par = pages.find((p) => p.id === cur.d.parentId);
+    if (par && str(par.d.md).includes(`(#g-${cur.id})`))
+      ops.push({
+        op: "patch",
+        col: OS_COLS.notes,
+        id: par.id,
+        data: {
+          md: str(par.d.md)
+            .split("\n")
+            .filter((l) => !l.includes(`(#g-${cur.id})`))
+            .join("\n")
+            .replace(/\n{3,}/g, "\n\n"),
+          ...stampOf(x),
+        },
+        expect_v: par.v,
+      });
+    return ops;
+  },
+};
+
+const E_PAGE_FOLDER: Entity = {
+  name: "page_folder",
+  col: OS_COLS.noteFolders,
+  title: "name",
+  list: ["id", "name", "space"],
+  ops: "cud",
+  desc: "folder in General (in months from 2026-12 the client sees it)",
+  cv: "folders in months from 2026-12",
+  sort: byOrder,
+  fields: [
+    {
+      ...fClient(1, false),
+      db: "__client",
+      note: "only to resolve space",
+      get: () => "",
+    },
+    { k: "name", t: "str", w: 1, req: 1 },
+    { k: "color", t: "str", w: 1 },
+    fSpace,
+    {
+      k: "parent",
+      t: "ref",
+      ref: "page_folder",
+      db: "folderId",
+      w: 1,
+      note: "parent folder",
+    },
+    {
+      k: "page",
+      t: "ref",
+      ref: "page",
+      db: "pageId",
+      w: 1,
+      note: "folder inside a page",
+    },
+    fPrivate,
+    fCreated,
+  ],
+  async create(x, w, id) {
+    const d = { ...w.data };
+    delete d.__client;
+    return [
+      {
+        op: "set",
+        col: OS_COLS.noteFolders,
+        id,
+        data: {
+          color: "#a39a90",
+          spaceId: null,
+          folderId: null,
+          pageId: null,
+          privateTo: null,
+          ...d,
+          ...created(x),
+        },
+      },
+    ];
+  },
+  async update(x, w, cur) {
+    const d = { ...w.data };
+    delete d.__client;
+    return [
+      {
+        op: "patch",
+        col: OS_COLS.noteFolders,
+        id: cur.id,
+        data: { ...d, updatedBy: by(x.me) },
+      },
+    ];
+  },
+  /* kao OS: sadržaj foldera ide u folder iznad njega */
+  async remove(x, cur) {
+    const up = { folderId: cur.d.folderId ?? null };
+    const [pages, folders, files] = await Promise.all([
+      docs(x.sb, OS_COLS.notes, (q) => q.eq("data->>folderId", cur.id)),
+      docs(x.sb, OS_COLS.noteFolders, (q) => q.eq("data->>folderId", cur.id)),
+      docs(x.sb, OS_COLS.files, (q) => q.eq("data->>folderId", cur.id)),
+    ]);
+    return [
+      ...pages.map((p) => ({
+        op: "patch" as const,
+        col: OS_COLS.notes,
+        id: p.id,
+        data: up,
+      })),
+      ...folders.map((f) => ({
+        op: "patch" as const,
+        col: OS_COLS.noteFolders,
+        id: f.id,
+        data: { ...up, pageId: cur.d.pageId ?? null },
+      })),
+      ...files.map((f) => ({
+        op: "patch" as const,
+        col: OS_COLS.files,
+        id: f.id,
+        data: up,
+      })),
+      { op: "delete" as const, col: OS_COLS.noteFolders, id: cur.id },
+    ];
+  },
+  noStamp: 1,
+};
+
+const E_FILE: Entity = {
+  name: "file",
+  col: OS_COLS.files,
+  title: "name",
+  list: ["id", "name", "type", "space"],
+  ops: "ud",
+  desc: "file in General (upload happens in the OS)",
+  cv: "files in months from 2026-12",
+  sort: byOrder,
+  fields: [
+    {
+      ...fClient(1, false),
+      db: "__client",
+      note: "only to resolve space",
+      get: () => "",
+    },
+    { k: "name", t: "str", w: 1 },
+    { k: "folder", t: "ref", ref: "page_folder", db: "folderId", w: 1 },
+    fSpace,
+    fPrivate,
+    { k: "type", t: "str" },
+    { k: "kb", t: "num", get: (d) => Math.round(num(d.size) / 1024) },
+    { k: "url", t: "str" },
+    fUpdated,
+  ],
+  async update(x, w, cur) {
+    const d = { ...w.data };
+    delete d.__client;
+    return [
+      {
+        op: "patch",
+        col: OS_COLS.files,
+        id: cur.id,
+        data: { ...d, ...stampOf(x) },
+      },
+    ];
+  },
+};
+
+/* Skeylo Finance: ledger + stare finansije (samo čitanje, id počinje sa old:) */
+const RATE = OS_SCHEMA.eurToRsd;
+async function financeLoad(x: Ctx, pre: Pre): Promise<Doc[]> {
+  const [lg, fin, ex] = await Promise.all([
+    docs(x.sb, OS_COLS.ledger),
+    docs(x.sb, OS_COLS.finances),
+    docs(x.sb, OS_COLS.expenses),
+  ]);
+  const out: Doc[] = lg.map((d) => ({
+    ...d,
+    d: { ...d.d, __col: OS_COLS.ledger },
+  }));
+  const old = (id: string, d: Data): Doc => ({
+    id: "old:" + id,
+    v: 0,
+    d: { ...d, __col: "old" },
+  });
+  for (const f of fin) {
+    if (!f.d.year || !f.d.month) continue;
+    const base = {
+      year: f.d.year,
+      month: f.d.month,
+      clientId: str(f.d.clientId),
+      note: "podela meseca",
+    };
+    const paid = (f.d.paid || {}) as Data;
+    if (num(paid.amount) > 0)
+      out.push(
+        old(f.id + ":in", {
+          ...base,
+          kind: "in",
+          amount: num(paid.amount),
+          cur: paid.cur === "EUR" ? "EUR" : "RSD",
+        }),
+      );
+    for (const [slug, v] of Object.entries(
+      (f.d.shares || {}) as Record<string, Data>,
+    ))
+      if (num(v?.amount) > 0)
+        out.push(
+          old(`${f.id}:${slug}`, {
+            ...base,
+            kind: "pay",
+            who: slug,
+            amount: num(v.amount),
+            cur: v.cur === "EUR" ? "EUR" : "RSD",
+          }),
+        );
+  }
+  for (const e of ex)
+    if (num(e.d.amount) > 0)
+      out.push(
+        old(e.id, {
+          kind: "exp",
+          amount: num(e.d.amount),
+          cur: e.d.cur === "EUR" ? "EUR" : "RSD",
+          date: str(e.d.date),
+          year: e.d.year,
+          month: e.d.month,
+          who: str(e.d.member),
+          note: str(e.d.note),
+        }),
+      );
+  return out.filter(
+    (d) =>
+      (!pre.clientIds || pre.clientIds.includes(str(d.d.clientId))) &&
+      (!pre.ids || pre.ids.includes(d.id)),
+  );
+}
+const ymOf = (d: Data) =>
+  num(d.year) && num(d.month)
+    ? `${num(d.year)}-${String(num(d.month)).padStart(2, "0")}`
+    : str(d.date).slice(0, 7);
+
+const E_FINANCE: Entity = {
+  name: "finance",
+  col: OS_COLS.ledger,
+  title: "note",
+  scope: "client",
+  list: ["id", "month", "kind", "amount", "cur", "note"],
+  ops: "cud",
+  desc: "Skeylo Finance entry: in = client payment, pay = payout to the team, exp = expense; invoices are separate",
+  cv: "never",
+  sort: (a, b) =>
+    (ymOf(b.d) + str(b.d.date)).localeCompare(ymOf(a.d) + str(a.d.date)),
+  load: financeLoad,
+  fields: [
+    { k: "kind", t: "enum", w: 1, req: 1, vals: ["in", "pay", "exp", "skip"] },
+    { k: "amount", t: "num", w: 1, req: 1 },
+    { k: "cur", t: "enum", w: 1, vals: ["RSD", "EUR"], note: "default RSD" },
+    {
+      k: "rsd",
+      t: "num",
+      note: `EUR x ${RATE}`,
+      get: (d) =>
+        Math.round(d.cur === "EUR" ? num(d.amount) * RATE : num(d.amount)),
+    },
+    { k: "date", t: "date", w: 1, note: "default today" },
+    {
+      k: "month",
+      t: "str",
+      w: 1,
+      note: "YYYY-MM the entry belongs to; default from date",
+      get: (d) => ymOf(d),
+      set: (v) => {
+        const m = /^(\d{4})-(\d{1,2})$/.exec(str(v));
+        if (!m) bad("month: YYYY-MM.");
+        return { year: +m![1], month: +m![2] };
+      },
+    },
+    { ...fClient(1, false) },
+    { k: "period", t: "period", db: "monthId", w: 1 },
+    { k: "who", t: "person", w: 1, note: "team member for pay/exp" },
+    { k: "note", t: "text", w: 1 },
+    { k: "invoice", t: "str", db: "invoiceNo" },
+    fCreated,
+  ],
+  async create(x, w, id) {
+    const d = {
+      cur: "RSD",
+      date: today(),
+      note: "",
+      who: null,
+      ...w.data,
+    } as Data;
+    if (!DATE.test(str(d.date))) bad("date: YYYY-MM-DD.");
+    if (!d.year)
+      Object.assign(d, {
+        year: +str(d.date).slice(0, 4),
+        month: +str(d.date).slice(5, 7),
+      });
+    return [
+      {
+        op: "set",
+        col: OS_COLS.ledger,
+        id,
+        data: {
+          ...d,
+          clientId: w.clientId || null,
+          monthId: str(d.monthId) || null,
+          invoiceId: null,
+          invoiceNo: null,
+          fkKlijent: null,
+          ...created(x),
+          ...stampOf(x),
+        },
+      },
+    ];
+  },
+};
+
+const E_ANGLE: Entity = {
+  name: "angle",
+  col: OS_COLS.angles,
+  title: "name",
+  scope: "client",
+  list: ["id", "name"],
+  ops: "cud",
+  desc: "script angle of a client (pain point and selling point)",
+  sort: byOrder,
+  fields: [
+    fClient(),
+    { k: "name", t: "str", w: 1, req: 1 },
+    { k: "pain", t: "text", w: 1 },
+    { k: "sell", t: "text", w: 1 },
+    { k: "order", t: "num", w: 1 },
+  ],
+};
+
+const E_GOAL: Entity = {
+  name: "goal",
+  col: OS_COLS.goals,
+  title: "title",
+  list: ["id", "title", "current", "target", "deadline"],
+  ops: "cud",
+  desc: "team Top Goal",
+  sort: byOrder,
+  fields: [
+    { k: "title", t: "str", w: 1, req: 1 },
+    { k: "current", t: "num", w: 1 },
+    { k: "target", t: "num", w: 1 },
+    { k: "deadline", t: "date", w: 1 },
+    {
+      k: "done",
+      t: "bool",
+      w: 1,
+      db: "doneAt",
+      get: (d) => !!d.doneAt,
+      set: (v) => ({ doneAt: v ? Date.now() : null }),
+    },
+  ],
+};
+
+const E_CLIENT_PAGE: Entity = {
+  name: "client_page",
+  col: OS_COLS.cpages,
+  title: "title",
+  text: "body",
+  scope: "client",
+  list: ["id", "title"],
+  ops: "cud",
+  desc: "page about a client in the OS (brand, socials, social proof); internal",
+  sort: byOrder,
+  fields: [
+    fClient(),
+    { k: "title", t: "str", w: 1, req: 1 },
+    { k: "icon", t: "str", w: 1 },
+    {
+      k: "body",
+      t: "html",
+      w: 1,
+      long: 1,
+      edit: "html",
+      get: (d) => htmlView(str(d.body)).text,
+    },
+    fUpdated,
+  ],
+};
+
+const E_LEAD: Entity = {
+  name: "lead",
+  col: OS_COLS.leads,
+  title: "name",
+  list: ["id", "name", "stage", "nextDate"],
+  ops: "cud",
+  desc: "Skeylo sales lead (contact details stay in the OS)",
+  defaults: { stage: ["new", "nego"] },
+  sort: (a, b) =>
+    (str(a.d.nextDate) || "9999").localeCompare(str(b.d.nextDate) || "9999"),
+  fields: [
+    { k: "name", t: "str", w: 1, req: 1 },
+    {
+      k: "stage",
+      t: "enum",
+      w: 1,
+      vals: ["new", "nego", "closed", "rejected"],
+      set: (v) => {
+        const s = ["new", "nego", "closed", "rejected"].find(
+          (k) => k === fold(v),
+        );
+        if (!s)
+          bad(
+            `stage '${str(v)}' not allowed. Allowed: new, nego, closed, rejected.`,
+          );
+        return {
+          stage: s,
+          stageAt: Date.now(),
+          ...(s === "closed" ? { closedAt: Date.now() } : {}),
+        };
+      },
+    },
+    { k: "nextStep", t: "str", w: 1 },
+    { k: "nextDate", t: "date", w: 1 },
+    { k: "owner", t: "str", w: 1, note: "owner of the business" },
+    { k: "companyWall", t: "str", w: 1 },
+    { k: "notes", t: "text", w: 1, long: 1 },
+    {
+      k: "log",
+      t: "text",
+      long: 1,
+      get: (d) =>
+        arr<Data>(d.log).map((l) => ({
+          at: stamp(l.at),
+          text: str(l.text) || str(l.note) || str(l.t),
+        })),
+    },
+    { k: "stageAt", t: "stamp" },
+    fCreated,
+  ],
+};
+
+const E_MODEL: Entity = {
+  name: "model",
+  col: OS_COLS.models,
+  title: "name",
+  list: ["id", "name"],
+  ops: "",
+  desc: "model (name only)",
+  load: async (x, pre) =>
+    [...(await x.models())]
+      .filter(([id]) => !pre.ids || pre.ids.includes(id))
+      .map(([id, name]) => ({ id, v: 0, d: { name } })),
+  sort: (a, b) => str(a.d.name).localeCompare(str(b.d.name)),
+  fields: [{ k: "name", t: "str" }],
+};
+
+const E_TEAM: Entity = {
+  name: "team",
+  col: "people",
+  title: "name",
+  list: ["id", "name", "role"],
+  ops: "",
+  desc: "team member",
+  load: async (x) =>
+    (await x.team()).map((p) => ({
+      id: p.slug,
+      v: 0,
+      d: { name: p.name, role: p.role },
+    })),
+  fields: [
+    { k: "name", t: "str" },
+    { k: "role", t: "str" },
+  ],
+};
+
+const E_LOG: Entity = {
+  name: "log",
+  col: "mcp_log",
+  title: "tool",
+  list: ["id", "at", "who", "tool", "op", "entity"],
+  ops: "",
+  desc: "Claude's calls and writes (mcp_log)",
+  load: async (x, pre) => {
+    let q = x.sb
+      .from("mcp_log")
+      .select("id,at,slug,tool,op,col,doc_id,undo_token,ms,chars")
+      .order("id", { ascending: false })
+      .limit(500);
+    if (pre.ids)
+      q = q.in(
+        "id",
+        pre.ids.map(Number).filter((n) => n > 0),
+      );
+    let { data, error } = await q;
+    if (error && /ms|chars/.test(error.message)) {
+      // pre migracije mcp_v2 kolone ms i chars ne postoje
+      ({ data, error } = (await x.sb
+        .from("mcp_log")
+        .select("id,at,slug,tool,op,col,doc_id,undo_token")
+        .order("id", { ascending: false })
+        .limit(500)) as never);
+    }
+    if (error) throw error;
+    return ((data || []) as Data[]).map((r) => ({
+      id: String(r.id),
+      v: 0,
+      d: {
+        at: Date.parse(str(r.at)),
+        who: r.slug,
+        tool: r.tool,
+        op: r.op,
+        entity: r.col,
+        doc: r.doc_id,
+        undo: r.undo_token,
+        ms: r.ms,
+        chars: r.chars,
+      },
+    }));
+  },
+  fields: [
+    { k: "at", t: "stamp" },
+    { k: "who", t: "person" },
+    { k: "tool", t: "str" },
+    { k: "op", t: "str" },
+    { k: "entity", t: "str", note: "collection" },
+    { k: "doc", t: "str" },
+    { k: "ms", t: "num" },
+    { k: "chars", t: "num" },
+  ],
+};
+
+export const ENTITIES: Entity[] = [
+  E_CLIENT,
+  E_PERIOD,
+  E_SCRIPT,
+  E_COMMENT,
+  E_CREATIVE,
+  E_CREATIVE_NOTE,
+  E_SHOOT,
+  E_SHOOT_ITEM,
+  E_SHOOT_DAY,
+  E_SCHEDULE,
+  E_REPORT,
+  E_TASK,
+  E_PAGE,
+  E_PAGE_FOLDER,
+  E_FILE,
+  E_FINANCE,
+  E_ANGLE,
+  E_GOAL,
+  E_CLIENT_PAGE,
+  E_LEAD,
+  E_MODEL,
+  E_TEAM,
+  E_LOG,
+];
+export const ENTITY: Record<string, Entity> = Object.fromEntries(
+  ENTITIES.map((e) => [e.name, e]),
+);
+
+/* kolekcije u koje v2 sme da piše (isto što i lista u os.mcp_write, docs/os/mcp-v2.sql) */
+export const WRITABLE_COLS = [
+  "clients",
+  "items",
+  "scripts",
+  "comments",
+  "creativeComments",
+  "creatives",
+  "creativeNotes",
+  "entities",
+  "dayItems",
+  "days",
+  "schedules",
+  "reports",
+  "reportChunks",
+  "tasks",
+  "notes",
+  "noteFolders",
+  "files",
+  "ledger",
+  "angles",
+  "goals",
+  "cpages",
+  "leads",
+] as const;
+
+export function entityOf(name: unknown): Entity {
+  const E = ENTITY[str(name)];
+  if (!E)
+    bad(
+      `Unknown entity '${str(name)}'. Entities: ${ENTITIES.map((e) => e.name).join(", ")}.`,
+    );
+  return E!;
+}

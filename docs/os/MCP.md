@@ -47,6 +47,10 @@ i `undo_token` (24 sata). Vault nema alat, a od modela se iz baze čita samo ime
 5. **Faza 2 (upis):** uključena 2026-12-11 (upis je podrazumevano dozvoljen). Za hitno gašenje na Vercelu
    `OS_MCP_WRITE=0` pa redeploy: alati za upis se tada uopšte ne prikazuju Claude-u.
 
+## v2
+
+Nova verzija (9 alata nad jednim registrom) radi na `/mcp-v2` dok traje provera: `docs/os/MCP-v2.md`.
+
 ## Pravilo za commit
 
 Svaka migracija koja menja kolekcije, polja ili `os.mcp_*` u istom commitu:
