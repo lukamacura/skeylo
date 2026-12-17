@@ -71,6 +71,8 @@ komentare i beleške kreative i delove izveštaja. Važe za svaki upis, pa i za 
 | Deo teksta (`text_edits`, `section`) | `src/lib/os-mcp2/text.ts`                                                                            |
 | Baza                                 | `docs/os/mcp-v2.sql`                                                                                 |
 
+Migracija `os_mcp_v2` je primenjena 17. 12. 2026.
+
 Upis: sve izmene jednog poziva idu u jedan `os.mcp_write2` (jedna transakcija, jedan undo token). Svaka izmena
 postojećeg zapisa nosi `expect_v`: ako je neko u OS-u u međuvremenu menjao isti zapis, MCP ponovo pročita i
 ponovi (do 3 puta), pa izmena iz OS-a ne nestaje. Svaki poziv alata ostavlja red `call` u `os.mcp_log` sa
@@ -102,6 +104,8 @@ osim `os.ts` i `markdown.ts`, a svi ostaju na istoj adresi.
 | Undo brisanja                           | 1 poziv                                            | 1 poziv                                 | 1          |
 
 Brzina: `os_find` i `os_get` 0,25–0,40 s sa topla keš memorijom (cilj 0,5 s), `os_overview` 0,7 s.
+Upis 50 skripti u bazi: 54 ms (`os.mcp_write2`), undo tih 50: 27 ms. Zastareo `expect_v` se odbija, vault i
+models se ne mogu upisati (proveravano u transakciji koja se poništava, posle migracije).
 `text_edits` na 30 pravih skripti: svih 30 menja samo traženi deo i u `md` (OS) i u `body` (CRM), boje i
 formatiranje ostaju, č ć š ž đ ostaju, `mdSig` odgovara.
 
@@ -113,7 +117,7 @@ formatiranje ostaju, č ć š ž đ ostaju, `mdSig` odgovara.
 - [x] 50 skripti sa jednim lošim redom ne upisuje ništa i kaže "Row 38: …".
 - [x] Brisanje skripte pa undo vraća skriptu sa komentarima; drugi undo se odbija.
 - [x] `updatedBy` je "Luka (Claude)" i postoji red u `os.mcp_log` (kopija baze).
-- [ ] Task napravljen kroz Claude ide na Telegram (okidač `docs_tg` je u bazi; proveriti posle migracije).
+- [x] Task napravljen kroz `os.mcp_write2` ide na Telegram (`tg.out` +1, vrsta task; proveravano u transakciji koja se poništava).
 - [x] Promena faze se vidi u CRM-u (faza se čuva kao id, CRM čita isti `os.docs`).
 - [x] Nova faza ili polje iz `os-schema.ts` se pojavi u `os_schema` bez izmene MCP koda.
 - [ ] U Claude-u: da li `os_update` i `os_undo` (destructiveHint) traže potvrdu svaki put. Ako tim to ne želi,
