@@ -22,16 +22,16 @@ preko preusmerenja nije pouzdan).
 | Šta                                                                                       | Gde                                                                                    |
 | ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
 | Faze, formati, tipovi perioda, kurs, `version`                                            | `src/lib/os-schema.ts` (OS i CRM ga dobijaju kao `window.OS_SCHEMA` kroz `/os/env.js`) |
-| MCP server (stateless Streamable HTTP, `@modelcontextprotocol/sdk`)                       | `src/app/mcp/route.ts` → `src/lib/os-mcp/server.ts`                                    |
-| 28 alata                                                                                  | `src/lib/os-mcp/tools.ts`                                                              |
-| Prijava, čitanje, upis                                                                    | `src/lib/os-mcp/os.ts`                                                                 |
+| MCP server v2 (stateless Streamable HTTP, `@modelcontextprotocol/sdk`)                    | `src/app/mcp/route.ts` → `src/lib/os-mcp2/server.ts`                                   |
+| 9 alata, registar, upis                                                                   | `src/lib/os-mcp2/` (detalji u `docs/os/MCP-v2.md`)                                     |
+| Prijava (token → osoba iz tima), čitanje                                                  | `src/lib/os-mcp/os.ts`                                                                 |
 | Markdown skripte ↔ HTML za CRM                                                           | `src/lib/os-mcp/markdown.ts`                                                           |
 | RFC 9728 metapodaci                                                                       | `src/app/.well-known/oauth-protected-resource/(mcp/)route.ts`                          |
 | Prijava i "Dozvoli / Odbij"                                                               | `src/app/os/oauth/consent` (deli sesiju sa `/os`)                                      |
 | Baza: `os.schema_version()`, `os.mcp_log`, `os.mcp_undo`, `os.mcp_write`, `os.mcp_undo()` | `docs/os/mcp.sql` (migracija `os_mcp`, primenjena 2026-12-03)                          |
 
 Server radi samo sa tokenom osobe (proveren preko JWKS, ES256), nikad sa service-role ključem.
-Svaki upis ide kroz `os.mcp_write`: jedna transakcija, `updatedBy` = "Ime (Claude)", red u `os.mcp_log`
+Svaki upis ide kroz `os.mcp_write2` (`docs/os/mcp-v2.sql`): jedna transakcija, `updatedBy` = "Ime (Claude)", red u `os.mcp_log`
 i `undo_token` (24 sata). Vault nema alat, a od modela se iz baze čita samo ime.
 
 ## Uključivanje (ručno, jednom)
@@ -49,7 +49,8 @@ i `undo_token` (24 sata). Vault nema alat, a od modela se iz baze čita samo ime
 
 ## v2
 
-Nova verzija (9 alata nad jednim registrom) radi na `/mcp-v2` dok traje provera: `docs/os/MCP-v2.md`.
+Od 17. 12. 2026 `/mcp` služi v2: 9 alata nad jednim registrom (`docs/os/MCP-v2.md`). Stari alati (v1, 28 alata)
+su obrisani; liste provere i razlike ispod su iz vremena v1. Upis za v1 (`os.mcp_write`) ostaje u bazi dok se ne obriše.
 
 ## Pravilo za commit
 

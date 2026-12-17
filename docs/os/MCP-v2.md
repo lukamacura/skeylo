@@ -60,16 +60,16 @@ komentare i beleške kreative i delove izveštaja. Važe za svaki upis, pa i za 
 
 ## Kod
 
-| Deo                                  | Fajl                                                                                                 |
-| ------------------------------------ | ---------------------------------------------------------------------------------------------------- |
-| Ruta (dok traje provera)             | `src/app/mcp-v2/route.ts`, metapodaci `src/app/.well-known/oauth-protected-resource/mcp-v2/route.ts` |
-| Server, uputstvo, merenje            | `src/lib/os-mcp2/server.ts` (nizak nivo SDK-a: šeme tačno kako su napisane, bez `$schema`)           |
-| 9 alata, `os_overview`, `os_files`   | `src/lib/os-mcp2/tools.ts`                                                                           |
-| Registar (23 entiteta)               | `src/lib/os-mcp2/registry.ts`                                                                        |
-| find/get/create/update/delete        | `src/lib/os-mcp2/engine.ts`                                                                          |
-| Imena umesto id-jeva, keš 60 s       | `src/lib/os-mcp2/ctx.ts`                                                                             |
-| Deo teksta (`text_edits`, `section`) | `src/lib/os-mcp2/text.ts`                                                                            |
-| Baza                                 | `docs/os/mcp-v2.sql`                                                                                 |
+| Deo                                  | Fajl                                                                                             |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------ |
+| Ruta                                 | `src/app/mcp/route.ts`, metapodaci `src/app/.well-known/oauth-protected-resource/(mcp/)route.ts` |
+| Server, uputstvo, merenje            | `src/lib/os-mcp2/server.ts` (nizak nivo SDK-a: šeme tačno kako su napisane, bez `$schema`)       |
+| 9 alata, `os_overview`, `os_files`   | `src/lib/os-mcp2/tools.ts`                                                                       |
+| Registar (23 entiteta)               | `src/lib/os-mcp2/registry.ts`                                                                    |
+| find/get/create/update/delete        | `src/lib/os-mcp2/engine.ts`                                                                      |
+| Imena umesto id-jeva, keš 60 s       | `src/lib/os-mcp2/ctx.ts`                                                                         |
+| Deo teksta (`text_edits`, `section`) | `src/lib/os-mcp2/text.ts`                                                                        |
+| Baza                                 | `docs/os/mcp-v2.sql`                                                                             |
 
 Migracija `os_mcp_v2` je primenjena 17. 12. 2026.
 
@@ -78,11 +78,15 @@ postojećeg zapisa nosi `expect_v`: ako je neko u OS-u u međuvremenu menjao ist
 ponovi (do 3 puta), pa izmena iz OS-a ne nestaje. Svaki poziv alata ostavlja red `call` u `os.mcp_log` sa
 trajanjem (`ms`) i veličinom odgovora (`chars`).
 
-## Povezivanje (samo Luka, dok traje provera)
+## Povezivanje
 
-Claude → Customize → Connectors → Add custom connector: ime "Skeylo OS v2", URL `https://www.skeylo.com/mcp-v2`.
-Posle provere: `src/app/mcp/route.ts` prelazi na `handleMcp2(req, "/mcp")`, stari alati (`src/lib/os-mcp`) se brišu
-osim `os.ts` i `markdown.ts`, a svi ostaju na istoj adresi.
+v2 je od 17. 12. 2026 na glavnoj adresi `https://www.skeylo.com/mcp` (konektor "Skeylo OS"); stari alati su
+obrisani, a postojeći konektori rade bez ponovnog povezivanja (novi chat dobija nove alate). Adresa `/mcp-v2` iz
+vremena provere je uklonjena, pa konektor "Skeylo OS v2" treba obrisati u Claude-u.
+
+Posle Filipove provere u Claude-u (17. 12.): uputstvo servera navodi duga tekstualna polja (tekst skripte je
+`text`, ne `body`), a `os_undo` kaže šta je uradio: `removed` za poništeno pravljenje, `restored` za vraćeno
+obrisano ili izmenjeno.
 
 ## Merenje (17. 12. 2026)
 
@@ -111,7 +115,7 @@ formatiranje ostaju, č ć š ž đ ostaju, `mdSig` odgovara.
 
 ## Lista provere
 
-- [x] Klijentski nalog ne može da se poveže (isti `authenticate` kao v1: nije u `os.people` → 403; bez tokena 401 sa `/mcp-v2` metapodacima).
+- [x] Klijentski nalog ne može da se poveže (isti `authenticate` kao v1: nije u `os.people` → 403; bez tokena 401 sa metapodacima za `/mcp`).
 - [x] Vault i kontakti modela ne izlaze ni kroz `fields`, `include`, `q` ni `where` (greška ili samo ime).
 - [x] Upis polja koje nije upisivo daje grešku sa listom upisivih.
 - [x] 50 skripti sa jednim lošim redom ne upisuje ništa i kaže "Row 38: …".

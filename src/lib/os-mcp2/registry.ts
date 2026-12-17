@@ -2023,7 +2023,7 @@ const E_LEAD: Entity = {
     { k: "nextDate", t: "date", w: 1 },
     { k: "owner", t: "str", w: 1, note: "owner of the business" },
     { k: "companyWall", t: "str", w: 1 },
-    { k: "notes", t: "text", w: 1, long: 1 },
+    { k: "notes", t: "text", w: 1, long: 1, edit: "plain" },
     {
       k: "log",
       t: "text",

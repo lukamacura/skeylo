@@ -8,12 +8,25 @@ import {
   ListToolsRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
 import { authenticate, OsError } from "@/lib/os-mcp/os";
-import { originOf } from "@/lib/os-mcp/server";
-import { writeEnabled } from "@/lib/os-mcp/tools";
 import { Ctx } from "./ctx";
 import { callTool, instructions, TOOLS, WRITE_TOOLS } from "./tools";
 
 export const MCP2_VERSION = "2.0.0";
+
+/* Upis je uključen. Gašenje u hitnom slučaju: OS_MCP_WRITE=0 na Vercelu pa redeploy
+   (alati za upis se tada ne prikazuju Claude-u). */
+export const writeEnabled = () => process.env.OS_MCP_WRITE !== "0";
+
+/* javna adresa sajta (iza Vercel proxy-ja) */
+export function originOf(req: Request): string {
+  const h = req.headers;
+  const host =
+    h.get("x-forwarded-host") || h.get("host") || new URL(req.url).host;
+  const proto =
+    h.get("x-forwarded-proto") ||
+    (/^(localhost|127\.|\[::1\])/.test(host) ? "http" : "https");
+  return `${proto}://${host}`;
+}
 
 function json(
   status: number,
@@ -38,7 +51,7 @@ async function wantsInit(req: Request): Promise<boolean> {
   }
 }
 
-/* path = adresa ovog servera (/mcp-v2 dok se proverava, /mcp posle prebacivanja) */
+/* path = adresa ovog servera (/mcp) */
 export async function handleMcp2(
   req: Request,
   path: string,

@@ -1209,7 +1209,7 @@ export async function undoToken(x: Ctx, token: string) {
     p_version: OS_SCHEMA.version,
   });
   if (error) writeError(error, x);
-  const r = data as { restored: number; docs: { col: string }[] };
+  const r = data as { restored: number; docs: { col: string; id: string }[] };
   invalidate((r.docs || []).map((d) => d.col));
   return r;
 }
