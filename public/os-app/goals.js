@@ -207,13 +207,17 @@ window.SKGoals = function (X) {
     const act = list()
       .filter((g) => !won(g) || keep.has(g.id))
       .sort(byOrder);
-    const ach = achieved().filter((g) => !keep.has(g.id));
+    const shelf = achieved().filter((g) => !keep.has(g.id));
     if (editId && editId !== "new" && !list().some((g) => g.id === editId))
       editId = null;
+    /* ostvaren cilj sa police se menja u velikoj formi na vrhu, ne u malom papiriću */
+    const shelfEdit = shelf.find((g) => g.id === editId) || null;
+    const ach = shelf.filter((g) => g !== shelfEdit);
     let cards = act
       .map((g, i) => (editId === g.id ? formHTML(g) : cardHTML(g, i, anim)))
       .join("");
     if (editId === "new") cards = formHTML(null) + cards;
+    if (shelfEdit) cards = formHTML(shelfEdit) + cards;
     const focused = document.activeElement;
     const fName =
       focused && focused.closest && focused.closest(".gform")
