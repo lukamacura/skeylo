@@ -7745,7 +7745,7 @@ form {
   );
   border-color: rgba(255, 107, 91, 0.8);
 }
-.tpwarn.busy {
+.tpwarn.tpbusy {
   background: color-mix(in srgb, var(--bad) 22%, transparent);
   border-color: var(--bad);
 }

@@ -24,6 +24,7 @@
 <link rel="stylesheet" href="/os-app/fakture.css">
 <link rel="stylesheet" href="/os-app/finance.css">
 <link rel="stylesheet" href="/os-app/paper.css">
+<link rel="stylesheet" href="/os-app/kalendar.css">
 <script src="/os-app/motion.js"></script>
 </head>
 <body>
@@ -211,6 +212,7 @@
   <section class="ckhero" id="ckHero"></section>
   <div class="cksec"><h2>Za zakazivanje</h2><span class="cnt" id="ckCntS">0</span><span class="hint">Skripte u To Schedule statusu</span></div>
   <div class="board ckscripts" id="ckScripts"></div>
+  <section class="kl-ck" id="klCk" hidden></section>
   <div class="ckplan">
     <aside class="ckside">
       <div class="cksec"><h2>Entiteti</h2><span class="cnt" id="ckCntE">0</span></div>
@@ -221,6 +223,7 @@
       <div class="ckcal" id="ckCal"></div>
     </div>
   </div>
+  <section class="kl-ck" id="klCkCf" hidden></section>
 </div>
 
 <!-- LEAD MANAGER -->
@@ -254,6 +257,8 @@
     <button class="me" data-logout title="Promeni osobu"><img class="meImg" alt=""><span class="meName"></span></button>
   </header>
   <div class="phead"><h1><span class="w"><span>Skeylo</span></span> <span class="w"><span class="grad" style="animation-delay:.08s">Calendar</span></span></h1></div>
+  <div id="klBar"></div>
+  <div id="klMain" hidden></div>
   <div class="ckcal" id="calMain"></div>
 </div>
 
@@ -677,6 +682,8 @@
 <script src="/os-app/fakture.js"></script>
 <script src="/os-app/finance.js"></script>
 <script src="/os-app/goals.js"></script>
+<script src="/os-app/calcore.js"></script>
+<script src="/os-app/kalendar.js"></script>
 <script src="/os-app/auth.js"></script>
 <script src="/os-app/app.js"></script>
 </body>

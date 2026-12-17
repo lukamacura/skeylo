@@ -357,12 +357,17 @@
     creativeNotes: [],
     schedules: [],
     goals: [],
+    cal: [], // Kalendar (kalendar.js): moje lične obaveze
+    calBusy: [], // tuđe obaveze bez detalja
+    calConflicts: [],
+    calCfg: [],
     fresh: new Set(),
   };
   let NT = null; // General stranice (notes.js)
   let FK = null; // Fakture (fakture.js)
   let FN = null; // Skeylo Finance (finance.js)
   let GL = null; // Top Goals (goals.js)
+  let KL = null; // Kalendar (kalendar.js + calcore.js)
   FALLBACK.entities = [];
   FALLBACK.dayItems = [];
   FALLBACK.notes = [
@@ -824,6 +829,11 @@
     sub("creativeNotes");
     sub("schedules");
     sub("goals"); // Top Goals: nije u listi za S.ready, pa nikad ne zadržava OS
+    // Kalendar: isto van S.ready (pre migracije os_kalendar su prazne)
+    sub("cal");
+    sub("calBusy");
+    sub("calConflicts");
+    sub("calCfg");
   })();
   function refresh(col) {
     if (!$("#pm").hidden) renderPM();
@@ -851,6 +861,7 @@
       updLeadCard();
     }
     if (GL) GL.refresh();
+    if (KL) KL.refresh();
     if (!$("#lm").hidden && !ldrag) renderLM();
     if (!$("#ld").hidden) renderLD();
     if (!$("#rv").hidden) renderRV();
@@ -1090,8 +1101,10 @@
       show("cockpit");
       firstCK = true;
       renderCK();
-    } else if (h === "cal") {
+    } else if (h === "cal" || h.startsWith("cal~")) {
+      /* cal, cal~YYYY-MM-DD (dan u kalendaru) */
       view = { name: "cal" };
+      if (KL) KL.openAt(h.slice(4));
       show("cal");
       $("#calMain").dataset.drawn = "";
       renderCalPage();
@@ -7666,12 +7679,19 @@
     return [...dayList(d), ...dayEvents(d)].sort(bySt);
   }
   const SHOOTER = "mihajlo";
-  const evBlocks = (x) => (x.ref.assignees || []).includes(SHOOTER);
+  /* Ekipa dana (days.crew, inače podrazumevana iz calCfg/team). Zauzetost ekipe je samo
+     upozorenje: snimanje uvek ima prednost i ništa se ne blokira (Kalendar, kalendar.js). */
+  const evBlocks = (x) => {
+    const crew = KL ? KL.crewOf((x.ref.start || "").slice(0, 10)) : [SHOOTER];
+    return (x.ref.assignees || []).some((p) => crew.includes(p));
+  };
   function evClash(d, a, b) {
+    if (KL) return KL.crewClash(d, a, b);
     return dayEvents(d).filter(
       (x) => evBlocks(x) && x.s < b && x.s + x.dur > a,
     );
   }
+  const clashWho = (l) => (KL ? KL.who(l) : l.length ? "Mihajlo zauzet" : "");
   function evSoft(d, a, b) {
     return dayEvents(d).filter(
       (x) => !evBlocks(x) && x.s < b && x.s + x.dur > a,
@@ -7718,7 +7738,9 @@
         list = hide ? [] : dayList(ds),
         tot = list.reduce((a, x) => a + x.dur, 0),
         evs = dayEvents(ds),
-        nil = pub && !ents.length && !evs.length;
+        kx = KL && pub ? KL.monthChips(ds) : [],
+        heat = KL && !pub ? KL.heat(ds) : "",
+        nil = pub && !ents.length && !evs.length && !kx.length;
       const chipItems = [
         ...evs.map((x) => ({
           s: x.s,
@@ -7730,10 +7752,11 @@
           o: e.dayOrder || 0,
           h: `<span class="cchip${e.shot ? " shot" : ""}" data-ent="${esc(e.id)}" style="--ec:${esc(ec(e))}">${e.start ? `<b>${esc(e.start)}</b>` : ""}<span class="cn">${esc(e.name || "Entitet")}</span></span>`,
         })),
+        ...kx,
       ].sort(bySt);
       const mods = [...new Set(ents.flatMap((e) => e.models || []))];
       return `<div class="cday${d.getMonth() !== st.m ? " out" : ""}${ds === today ? " today" : ""}${ents.length ? " has" : ""}${evs.length ? " hasev" : ""}${!pub && done && ents.length ? " orgd" : ""}${nil ? " nil" : ""}" data-day="${ds}"${nil ? "" : ' role="button" tabindex="0"'} style="${anim ? `animation-delay:${adl(i * 0.008)}s` : "animation:none"}">
-      ${!pub && done && ents.length ? `<i class="dv-okd" title="Organizacija završena">${ICK.ok}</i>` : ""}<div class="dn"><span>${d.getDate()}</span>${tot ? `<em>${fmtDur(tot)}</em>` : ""}</div>
+      ${!pub && done && ents.length ? `<i class="dv-okd" title="Organizacija završena">${ICK.ok}</i>` : ""}${heat}<div class="dn"><span>${d.getDate()}</span>${tot ? `<em>${fmtDur(tot)}</em>` : ""}</div>
       <div class="chips" style="display:grid;gap:4px">${chipItems
         .slice(0, 3)
         .map((x) => x.h)
@@ -7885,7 +7908,8 @@
   function renderCalPage() {
     if ($("#cal").hidden) return;
     applyTheme(me && me.id === "nina" ? "nina" : null);
-    renderCal($("#calMain"), "calMain");
+    if (KL) KL.render();
+    else renderCal($("#calMain"), "calMain");
   }
 
   /* ---- builder ---- */
@@ -8333,21 +8357,19 @@
       patch.name = entAutoName(sc, patch.location, id);
     if (old && date && date !== old.date)
       patch.dayOrder = maxDayOrder(date) + 1000;
+    /* zauzetost ekipe ne blokira: snimanje ima prednost, ekipa dobija obaveštenje */
+    let clash = "";
     if (date && patch.start) {
       const a = toMin(patch.start),
         c = evClash(date, a, a + patch.duration);
-      if (c.length) {
-        toast(
-          `Mihajlo je zauzet: ${c[0].ref.title || "Event"} ${hm(c[0].s)}–${hm(c[0].s + c[0].dur)}`,
-        );
-        return;
-      }
+      if (c.length)
+        clash = ` · ${clashWho(c)}: ${c[0].ref.title || "Event"} ${hm(c[0].s)}–${hm(c[0].s + c[0].dur)}`;
     }
     try {
       await api.upd("entities", id, patch);
       closeEnt();
       refresh();
-      toast("Entitet sačuvan");
+      toast("Entitet sačuvan" + clash);
     } catch (err) {
       toast(errMsg(err));
     }
@@ -8473,22 +8495,25 @@
     const evs = TP.blockEv ? evSoft(TP.date, a, b) : [];
     const w = $("#tpW"),
       ok = $("#tpOk");
-    TP.blocked = evc.length > 0;
-    ok.disabled = TP.blocked;
-    if (TP.blocked) ok.textContent = "Termin je zauzet";
+    TP.blocked = false; // snimanje ima prednost: zauzetost ekipe je samo upozorenje
+    ok.disabled = false;
     if (evc.length) {
       w.hidden = false;
-      w.classList.add("busy");
-      w.innerHTML = `${ICK.x}<span>Mihajlo je zauzet: ${evc.map((x) => `<b>${esc(x.ref.title || "Event")}</b> ${hm(x.s)}–${hm(x.s + x.dur)}`).join("; ")}</span>`;
+      w.classList.add("tpbusy");
+      w.innerHTML = `${SV('<path d="M12 3.5 2.5 20h19L12 3.5z"/><path d="M12 10v4.5M12 17.2h.01"/>')}<span>${
+        KL
+          ? esc(KL.clashText(evc))
+          : `Mihajlo je zauzet: ${evc.map((x) => `<b>${esc(x.ref.title || "Event")}</b> ${hm(x.s)}–${hm(x.s + x.dur)}`).join("; ")}`
+      }</span>`;
       n.classList.add("clash");
     } else if (cl.length) {
       w.hidden = false;
-      w.classList.remove("busy");
+      w.classList.remove("tpbusy");
       w.innerHTML = `${ICK.x}<span>Preklapa se sa: ${cl.map((x) => `<b>${esc(itName(x))}</b> ${hm(x.s)}–${hm(x.s + x.dur)}`).join(", ")}</span>`;
       n.classList.add("clash");
     } else if (evs.length) {
       w.hidden = false;
-      w.classList.remove("busy");
+      w.classList.remove("tpbusy");
       w.classList.add("soft");
       w.innerHTML = `${ICK.clock}<span>U isto vreme: ${evs.map((x) => `<b>${esc(x.ref.title || "Event")}</b> ${hm(x.s)}–${hm(x.s + x.dur)} · ${esc(pplStr(x.ref.assignees))}`).join("; ")}</span>`;
       n.classList.remove("clash");
@@ -8815,7 +8840,7 @@
       ? `<div class="dv-sum" style="${A(0.05)}">${rg ? `<div class="dv-range"><b>${hm(rg[0])}</b><span class="arr"></span><b>${hm(rg[1])}</b></div>` : ""}<div class="dv-prog${nShot === ents.length ? " all" : ""}"><span><b>${nShot}</b>/${ents.length} snimljeno</span><div class="dv-bar"><i style="width:${pct(nShot)}%;--w0:${pct(was)}%"${popE ? ' class="dv-pop"' : ""}></i></div></div></div>`
       : "";
     const links = edit ? schButtons(d) : "";
-    return `${head}${sum}
+    return `${head}${sum}${edit && KL ? KL.dayCrew(d) : ""}
     <div class="dv-grid${paper ? "" : " solo"}"><div class="dv-list">${rows || `<div class="dpnone">Nema snimanja</div>`}</div>${paper}</div>
     ${links ? `<div class="dpadd">${links}</div>` : ""}`;
   }
@@ -8844,7 +8869,8 @@
         a = x.s,
         b = a != null ? a + x.dur : null;
       let clash = false;
-      const busy = x.t === "e" && a != null && evClash(d, a, b).length > 0;
+      const bz = x.t === "e" && a != null ? evClash(d, a, b) : [],
+        busy = bz.length > 0;
       if (a != null && prevEnd != null) {
         if (a > prevEnd)
           rows += `<div class="tgap" style="${anim ? `animation-delay:${adl(0.1 + i * 0.05)}s` : "animation:none"}"><span>Slobodno ${fmtDur(a - prevEnd)}</span></div>`;
@@ -8858,13 +8884,13 @@
         ? `animation-delay:${adl(0.12 + i * 0.05)}s`
         : "animation:none";
       const tag = busy
-        ? `<span class="clt">Mihajlo zauzet</span>`
+        ? `<span class="clt">${esc(clashWho(bz))}</span>`
         : clash
           ? `<span class="clt">Preklapanje</span>`
           : "";
       if (busy) clash = true;
       if (x.t === "ev") {
-        rows += `<div class="trw evt" style="${anim ? `animation-delay:${adl(0.12 + i * 0.05)}s` : "animation:none"}"><div class="tm">${hm(a)}<small>${hm(b)}</small></div><div class="tt2"><b>${esc(r.title || "Event")}</b><div class="em">${evAvs(r.assignees)}<span class="evbusy">Zauzeti: ${esc(pplStr(r.assignees))}</span>${evBlocks(x) ? `<span class="clt">Nema snimanja</span>` : ""}</div></div><div class="evtag">${ICK.clock}Event</div></div>`;
+        rows += `<div class="trw evt" style="${anim ? `animation-delay:${adl(0.12 + i * 0.05)}s` : "animation:none"}"><div class="tm">${hm(a)}<small>${hm(b)}</small></div><div class="tt2"><b>${esc(r.title || "Event")}</b><div class="em">${evAvs(r.assignees)}<span class="evbusy">Zauzeti: ${esc(pplStr(r.assignees))}</span>${evBlocks(x) ? `<span class="clt">Ekipa zauzeta</span>` : ""}</div></div><div class="evtag">${ICK.clock}Event</div></div>`;
         return;
       }
       if (x.t === "e") {
@@ -8878,6 +8904,7 @@
     $("#dpp").innerHTML =
       `<div class="dph"><div><h2>${esc(fmtLong.format(pdate(d)))}</h2><div class="sub">${done && ents.length ? `<span class="dv-live">${ICK.ok}U kalendaru</span> · ` : ""}${ents.length} ${ents.length === 1 ? "entitet" : "entiteta"}${evn ? ` · ${evn} ${evn === 1 ? "event" : "eventa"}` : ""}${mods.length ? " · " + mods.map((v) => esc(modelRef(v).name)).join(", ") : ""}</div></div><button class="x" id="dpClose" aria-label="Zatvori">${ICK.x}</button></div>
     ${rg ? `<div class="dpsum"><div class="big"><b>${hm(rg[0])}</b><span class="arr"></span><b>${hm(rg[1])}</b></div><div class="tprib static"><div class="rtrack">${ribTicks(R0, R1)}${ribBlocks(d, null, R0, R1)}</div></div></div>` : ""}
+    ${KL && ents.length ? KL.dayCrew(d) : ""}
     <div class="tl">${rows || `<div class="dpnone">Ovaj dan je prazan. Prevuci entitet iz Cockpita na ovaj dan ili dodaj pauzu i prevoz.</div>`}</div>
     <div class="dpadd">${schButtons(d)}<button class="pill" data-dadd="pause">${ICK.coffee.replace("<svg", "<svg style='width:18px;height:18px'")}Dodaj pauzu</button><button class="pill" data-dadd="travel">${ICK.car.replace("<svg", "<svg style='width:18px;height:18px'")}Dodaj prevoz</button></div>
     ${ents.length ? `<button type="button" class="dv-fin" data-dfin style="${anim ? `animation-delay:${adl(0.2 + list.length * 0.05)}s` : "animation:none"}">${ICK.ok}${done ? "Završi izmene" : "Završi organizaciju"}</button>` : ""}`;
@@ -11117,6 +11144,26 @@
       nf,
       burst: (el, c) => miniBurst(el, c),
       me: () => me,
+    });
+  /* ---------------- Kalendar (kalendar.js) ---------------- */
+  if (window.SKKal)
+    KL = window.SKKal({
+      S,
+      api,
+      esc,
+      toast,
+      errMsg,
+      shake,
+      me: () => me,
+      TEAM,
+      IMG,
+      TCOL,
+      openDay,
+      openTask: (id) => openTaskDetail(id),
+      renderMonth: () => renderCal($("#calMain"), "calMain"),
+      setMonth: (d) => {
+        calState.calMain = { y: +d.slice(0, 4), m: +d.slice(5, 7) - 1 };
+      },
     });
   /* =====================================================================
    FINAL CREATIVES

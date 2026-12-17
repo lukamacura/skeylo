@@ -4,6 +4,8 @@ Specifikacija: Filipov dokument "Skeylo OS MCP v2: prompt za Lukin Claude" (16. 
 Ovaj spisak je napravljen iz koda (`src/lib/os-mcp`, `docs/os/mcp.sql`, `public/os-app`, `public/crm-app`)
 i iz stvarnih polja u `os.docs` 17. 12. 2026. Broj u zagradi je broj zapisa u bazi.
 
+Kalendar (lične obaveze, free-busy, konflikti sa snimanjem) ima posebnih 11 alata `calendar_*` (`src/lib/os-mcp2/calendar.ts`); opis je u `docs/kalendar/README.md`.
+
 Oznake: **W** upisivo, **R** samo čitanje, **H** skriveno (nijedan alat ga ne vraća), **K** klijent vidi u CRM-u.
 Sistemska polja su svuda R: `id`, `createdAt`, `createdBy`, `updatedAt`, `updatedBy`, `v`.
 
