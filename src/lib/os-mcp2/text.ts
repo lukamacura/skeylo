@@ -323,6 +323,15 @@ const HEAD =
   /^\s*(#{1,6}\s|(<span data-c="[a-z-]+">)?\*\*[^*]+\*\*(<\/span>)?\s*$)/;
 const RULE = /^\s*(-{3,}|\*{3,}|_{3,})\s*$/;
 export function section(text: string, phrase: string): string | null {
+  const s = sectionSpan(text, phrase);
+  return s ? text.slice(s[0], s[1]) : null;
+}
+
+/* isto kao section, ali vraća [početak, kraj) u tekstu (os_get: footer sa susednim naslovima) */
+export function sectionSpan(
+  text: string,
+  phrase: string,
+): [number, number] | null {
   const lines = text.split("\n");
   const f = phrase.toLowerCase();
   let hit = lines.findIndex((l) => l.toLowerCase().includes(f));
@@ -337,5 +346,11 @@ export function section(text: string, phrase: string): string | null {
   if (RULE.test(lines[a])) a++;
   let b = hit + 1;
   while (b < lines.length && !HEAD.test(lines[b]) && !RULE.test(lines[b])) b++;
-  return lines.slice(a, b).join("\n").trim();
+  const off: number[] = [0];
+  for (const l of lines) off.push(off[off.length - 1] + l.length + 1);
+  let s = off[a],
+    e = Math.min(off[b] - 1, text.length);
+  while (s < e && /\s/.test(text[s])) s++;
+  while (e > s && /\s/.test(text[e - 1])) e--;
+  return [s, e];
 }

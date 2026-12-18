@@ -11,7 +11,7 @@ import { authenticate, OsError } from "@/lib/os-mcp/os";
 import { Ctx } from "./ctx";
 import { callTool, instructions, TOOLS, WRITE_TOOLS } from "./tools";
 
-export const MCP2_VERSION = "2.0.0";
+export const MCP2_VERSION = "2.1.0";
 
 /* Upis je uključen. Gašenje u hitnom slučaju: OS_MCP_WRITE=0 na Vercelu pa redeploy
    (alati za upis se tada ne prikazuju Claude-u). */
@@ -141,14 +141,22 @@ export async function handleMcp2(
     }
     // trajanje i veličina odgovora (posle migracije mcp_v2; pre nje se tiho preskače)
     try {
-      await x.sb.rpc("mcp_log_call", {
+      const row = {
         p_tool: name,
         p_entity:
           entity || (typeof args.entity === "string" ? args.entity : null),
         p_ms: Date.now() - t0,
         p_chars: text.length,
         p_error: isError,
-      });
+      };
+      // kako se čita dug tekst (os_get part/outline/section/max_chars), posle
+      // docs/os/mcp-log-args.sql; bez te migracije red se upiše kao ranije, bez args
+      const la = logArgs(args);
+      const r = await x.sb.rpc(
+        "mcp_log_call",
+        la ? { ...row, p_args: la } : row,
+      );
+      if (la && r?.error) await x.sb.rpc("mcp_log_call", row);
     } catch {
       // log nije bitan za odgovor
     }
@@ -175,6 +183,15 @@ export async function handleMcp2(
   } finally {
     void server.close().catch(() => {});
   }
+}
+
+/* parametri čitanja dugog teksta za os.mcp_log.args; null kad ih nema */
+function logArgs(a: Record<string, unknown>) {
+  const o: Record<string, unknown> = {};
+  for (const k of ["part", "outline", "section", "max_chars"])
+    if (a[k] !== undefined && a[k] !== null && a[k] !== false && a[k] !== "")
+      o[k] = typeof a[k] === "string" ? String(a[k]).slice(0, 120) : a[k];
+  return Object.keys(o).length ? o : null;
 }
 
 /* RFC 9728 metapodaci za resurs na putanji path */

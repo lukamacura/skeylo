@@ -60,6 +60,34 @@ Van registra: `vault` (ceo), fakture i predračuni (prave tabele `os.fakture` �
 Telegram okidači su u bazi (`docs_tg`, `creatives_tg`, `days_tg`), a `docs_cascade` briše komentare skripte,
 komentare i beleške kreative i delove izveštaja. Važe za svaki upis, pa i za v2.
 
+## os_get u delovima (v2.1, 18. 12. 2026.)
+
+Problem: dug tekst se tiho sekao. Limit je bio u našem kodu, ne na platformi: `fit()` u
+`src/lib/os-mcp2/tools.ts` je ceo JSON odgovora jednog zapisa sekao na 20.000 znakova
+(`s.slice(0, 20000)`, bez oznake i sa nezatvorenim JSON-om), a kod više zapisa svaki dug tekst
+na 4.000. U `os.mcp_log` je 5 od 118 `os_get` poziva za stranice stalo tačno na 20.000.
+
+Sada (`src/lib/os-mcp2/parts.ts`, testovi `npm run test:delovi`):
+
+- `part` (od 1, podrazumevano 1), `max_chars` (2.000–60.000, podrazumevano 20.000),
+  `outline` (true = samo naslovi sa veličinom i delom). Važi za svako dugo tekstualno polje.
+- Tekst do `max_chars` izlazi kao ranije, bez footera. Duži se deli na delove; deo zajedno sa
+  footerom nikad ne prelazi `max_chars`. Granice: ispred naslova, posle `---`, posle praznog
+  reda, kraj rečenice, kraj reda; nikad u reči, linku/slici, `**boldu**`, HTML tagu ili redu
+  tabele. Izveštaj (HTML): ispred `<h1>`–`<h3>`, posle `<hr>`, `</p>`, `</div>`, `</li>`.
+- Footer: `[part 1/3 · chars 1–19500 of 47312 · next: os_get(entity="page", ids=["abc12345"], part=2) · sections: "USPs" (p1), "Web Page" (p3)]`,
+  posle poslednjeg dela `next: end`. Preko 12 naslova: samo naslovi iz tog dela i
+  `+N more, outline=true for all`.
+- `section`: prvo naslov (bez dijakritika, i deo naslova; podnaslov unutar pogođene sekcije
+  ne pravi dvosmislenost), pa fraza kao ranije. Više naslova → greška sa kandidatima.
+  Footer: `[section "Customer Avatar" · 12450 chars · prev: "Irresistible Offer" · next: "Web Page"]`;
+  duga sekcija se lista sa `part`.
+- Više zapisa: zajedno najviše ~60.000 znakova; ako treba, `max_chars` se smanji za sve
+  (najmanje 2.000) i upiše u `next` poziv svakog polja.
+- Odgovor `os_get` se više nikad ne seče; preko 200.000 znakova (npr. ogroman `include`) je
+  greška sa uputstvom.
+- `os.mcp_log.args` (migracija `docs/os/mcp-log-args.sql`) beleži part/outline/section/max_chars.
+
 ## Kod
 
 | Deo                                  | Fajl                                                                                             |

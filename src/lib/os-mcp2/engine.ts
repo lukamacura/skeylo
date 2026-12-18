@@ -22,11 +22,11 @@ import {
   htmlView,
   mdView,
   plainView,
-  section,
   stripColors,
   type EditMode,
   type View,
 } from "./text";
+import { longValue, MAX_DEFAULT, MAX_MIN } from "./parts";
 import {
   addDays,
   arr,
@@ -646,7 +646,13 @@ export type GetArgs = {
   include?: string[];
   section?: string;
   colors?: boolean;
+  part?: number;
+  max?: number;
+  outline?: boolean;
 };
+
+/* više zapisa sa dugim tekstom: zajedno najviše ~60.000 znakova, svako polje dobija svoj deo */
+const MULTI_BUDGET = 60000;
 
 export async function get(
   E: Entity,
@@ -678,22 +684,48 @@ export async function get(
     inc.map(async ([k, f]) => [k, await f(x, ds)] as const),
   );
   const out: Data[] = [];
+  const longs: { r: Data; k: string; v: string }[] = [];
   for (const d of ds) {
     const r: Data = { id: sid(d.id) };
     for (const f of fs) {
-      let v = await val(E, f, d, x, !!a.colors);
-      if (a.section && f.long && typeof v === "string") {
-        const s = section(v, a.section);
-        if (s === null) {
-          r.section = `'${a.section}' not found`;
-          continue;
-        }
-        v = s;
-      }
+      const v = await val(E, f, d, x, !!a.colors);
+      if (f.long && typeof v === "string") longs.push({ r, k: f.k, v });
       r[f.k] = v;
     }
     for (const [k, m] of incs) r[k] = m.get(d.id) || [];
     out.push(r);
+  }
+  // dug tekst: deo (part) sa footerom, outline ili sekcija; nikad tiho sečenje
+  let max = a.max || MAX_DEFAULT;
+  if (ds.length > 1 && !a.outline) {
+    const sum = longs.reduce((s, l) => s + Math.min(l.v.length, max), 0);
+    if (sum > MULTI_BUDGET)
+      max = Math.min(
+        max,
+        Math.max(MAX_MIN, Math.floor(MULTI_BUDGET / longs.length)),
+      );
+  }
+  for (const l of longs) {
+    const lv = longValue(l.v, {
+      part: a.part || 1,
+      max,
+      outline: !!a.outline,
+      section: a.section,
+      label: `${E.name}.${l.k}`,
+      single: ds.length === 1,
+      call: {
+        entity: E.name,
+        id: String(l.r.id),
+        fields: a.fields,
+        section: a.section,
+        max,
+        colors: a.colors,
+      },
+    });
+    if (lv.note !== undefined) {
+      l.r.section = lv.note;
+      delete l.r[l.k];
+    } else l.r[l.k] = lv.v;
   }
   return out;
 }
