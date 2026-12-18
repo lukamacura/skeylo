@@ -9,6 +9,7 @@
     "lint": "eslint",
     "test:kalendar": "node --test tests/kalendar/*.test.mjs && npx -y tsx --test tests/kalendar/mcp.spec.mjs",
     "test:kvartali": "npx -y tsx --test tests/kvartali/mcp.spec.mjs",
+    "test:sastanci": "npx -y tsx --test tests/sastanci/mcp.spec.mjs",
     "prepare": "husky"
   },
   "dependencies": {

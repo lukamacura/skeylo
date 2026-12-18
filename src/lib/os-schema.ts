@@ -106,6 +106,8 @@ export const OS_COLS = {
   goals: "goals", // Top Goals (bez clientId = timski; sa clientId + periodId = cilj kvartala klijenta)
   cpages: "cpages", // stranice o klijentu (Client Platform)
   leads: "leads", // prodajni leadovi Skeylo-a (kontakti ne idu kroz MCP)
+  meetings: "meetings", // sastanci sa klijentom (ILS: utorkom u 18h); klijent ih ne vidi
+  meetingNotes: "meetingNotes", // note-ovi za sastanak (autor: član tima ili "karter")
 } as const;
 
 /* Ove kolekcije MCP nikad ne čita ni piše. */

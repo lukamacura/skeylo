@@ -10175,5 +10175,5 @@ window.SKNotes = function (X) {
     t.style.setProperty("--my", e.clientY - r.top + "px");
   });
 
-  return { hub, open, sync, leave, flush, focusTop };
+  return { hub, open, sync, leave, flush, focusTop, hubOf };
 };

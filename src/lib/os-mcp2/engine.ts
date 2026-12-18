@@ -313,9 +313,18 @@ async function predicate(
         f.ref === "period" && out.pre.clientIds?.length === 1
           ? out.pre.clientIds[0]
           : "";
+      const one =
+        out.pre.clientIds?.length === 1 ? out.pre.clientIds[0] : undefined;
       const s = await Promise.all(
         list(v).map(async (a) =>
-          cid ? (await x.period(cid, a)).id : refId(x, f.ref!, a),
+          cid
+            ? (await x.period(cid, a)).id
+            : refId(
+                x,
+                f.ref!,
+                a,
+                f.ref === "meeting" && one ? { clientId: one } : undefined,
+              ),
         ),
       );
       return (d) => s.includes(str(raw(d)));

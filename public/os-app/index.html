@@ -214,6 +214,16 @@
   <div id="qvBody"></div>
 </div>
 
+<!-- UTORAK SASTANCI (meetings.js): stranica General-a sa view "meetings" -->
+<div id="mt" class="screen wrap" hidden>
+  <header class="top">
+    <button class="pill" id="mtBack" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M11 18l-6-6 6-6"/></svg><span id="mtBackLbl">General</span></button>
+    <button class="me" data-logout title="Promeni osobu"><img class="meImg" alt=""><span class="meName"></span></button>
+  </header>
+  <div class="phead"><div class="cm-id" id="mtId"></div><div class="qv-act mtg-act" id="mtAct"></div></div>
+  <div id="mtBody"></div>
+</div>
+
 <!-- ORGANISATION COCKPIT -->
 <div id="cockpit" class="screen wrap" hidden>
   <header class="top">
@@ -693,6 +703,8 @@
 <script src="/os-app/fakture.js"></script>
 <script src="/os-app/finance.js"></script>
 <script src="/os-app/quarters.js"></script>
+<script src="/os-app/meetcore.js"></script>
+<script src="/os-app/meetings.js"></script>
 <script src="/os-app/goals.js"></script>
 <script src="/os-app/calcore.js"></script>
 <script src="/os-app/kalendar.js"></script>

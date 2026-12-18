@@ -357,6 +357,8 @@
     creativeNotes: [],
     schedules: [],
     goals: [],
+    meetings: [], // Utorak sastanci (meetings.js + meetcore.js)
+    meetingNotes: [],
     cal: [], // Kalendar (kalendar.js): moje lične obaveze
     calBusy: [], // tuđe obaveze bez detalja
     calConflicts: [],
@@ -368,6 +370,7 @@
   let FN = null; // Skeylo Finance (finance.js)
   let GL = null; // Top Goals (goals.js)
   let KL = null; // Kalendar (kalendar.js + calcore.js)
+  let MTG = null; // Utorak sastanci (meetings.js + meetcore.js)
   const QS = window.SKQuarters; // kvartali: veza mesec → kvartal (quarters.js)
   FALLBACK.entities = [];
   FALLBACK.dayItems = [];
@@ -830,6 +833,8 @@
     sub("creativeNotes");
     sub("schedules");
     sub("goals"); // Top Goals: nije u listi za S.ready, pa nikad ne zadržava OS
+    sub("meetings"); // Utorak sastanci: isto van S.ready
+    sub("meetingNotes");
     // Kalendar: isto van S.ready (pre migracije os_kalendar su prazne)
     sub("cal");
     sub("calBusy");
@@ -840,6 +845,16 @@
     if (!$("#pm").hidden) renderPM();
     if (!$("#mh").hidden) renderMH();
     if (!$("#qv").hidden && !tBusy) renderQV();
+    if (MTG && !$("#mt").hidden) MTG.refresh();
+    /* stranica sastanaka otvorena pre nego što su stigle stranice (prvo učitavanje) */
+    if (
+      MTG &&
+      !$("#gp").hidden &&
+      view.name === "gp" &&
+      (S.notes.find((n) => n.id === String(view.id).split("~")[0]) || {})
+        .view === "meetings"
+    )
+      route();
     if (!$("#rp").hidden) renderRP();
     if (!$("#fin").hidden && $("#wiz").hidden) renderFIN();
     if (FN && !$("#money").hidden) FN.render();
@@ -896,6 +911,7 @@
     "pm",
     "mh",
     "qv",
+    "mt",
     "fin",
     "money",
     "fak",
@@ -1000,6 +1016,17 @@
       show("general");
       firstGen = true;
       renderGEN();
+    } else if (
+      h.startsWith("g-") &&
+      MTG &&
+      (S.notes.find((n) => n.id === h.slice(2).split("~")[0]) || {}).view ===
+        "meetings"
+    ) {
+      /* stranica "Utorak sastanci": lista sastanaka, g-{stranica}~{sastanak} = jedan sastanak */
+      const [pid, mid] = h.slice(2).split("~");
+      view = { name: "mt", id: pid, mid: mid || null };
+      show("mt");
+      MTG.open(pid, mid || null);
     } else if (h.startsWith("g-")) {
       const sp = (S.notes.find((n) => n.id === h.slice(2)) || {}).spaceId;
       applyTheme(
@@ -1883,6 +1910,27 @@
       who: new Set([me.id]),
       client: q.clientId,
       projectId: q.id,
+      kind: "none",
+      due: "",
+      sd: "",
+      st: "",
+      ed: "",
+      et: "",
+    };
+    openTaskSheet(null);
+    const ta = $("#etitle");
+    if (ta) ta.focus({ preventScroll: true });
+  }
+  /* task iz zaključka sastanka: naslov, klijent i kvartal su popunjeni, ko i do kada se biraju */
+  function openMeetingTask(o) {
+    if (!me) return;
+    E = {
+      id: null,
+      title: o.title || "",
+      who: new Set(),
+      client: o.client || "skeylo",
+      projectId: o.projectId || "",
+      extra: o.extra || null,
       kind: "none",
       due: "",
       sd: "",
@@ -4081,6 +4129,7 @@
         title: data.title.replace(/\s+/g, " "),
         clientId: E.client,
         projectId: pj && pj.clientId === E.client ? pj.id : "",
+        ...(E.extra || {}), // npr. task iz zaključka sastanka: meetingId, meetingNoteId
         done: false,
         doneAt: null,
         createdBy: me.id,
@@ -11507,6 +11556,35 @@
       me: () => me,
     });
   if (GL && GL.wire) GL.wire($("#qvBody")); // ciljevi kvartala (tab Ciljevi)
+  /* ---------------- Utorak sastanci (meetings.js) ---------------- */
+  if (window.SKMeetings && window.SKMeet)
+    MTG = window.SKMeetings({
+      S,
+      api,
+      esc,
+      toast,
+      errMsg,
+      nav,
+      shake,
+      markFresh,
+      applyTheme,
+      logo,
+      idHTML,
+      TEAM,
+      IMG,
+      me: () => me,
+      newId: (col) =>
+        DB
+          ? DB.collection(col).doc().id
+          : col +
+            "-" +
+            Date.now().toString(36) +
+            Math.random().toString(36).slice(2, 8),
+      hubOf: (p) => (p && NT && NT.hubOf ? NT.hubOf(p) : "general"),
+      openTask: openMeetingTask,
+      openTaskDetail: (id) => openTaskDetail(id),
+      toggleTask: (id, btn) => toggleTask(id, btn),
+    });
   /* ---------------- Kalendar (kalendar.js) ---------------- */
   if (window.SKKal)
     KL = window.SKKal({

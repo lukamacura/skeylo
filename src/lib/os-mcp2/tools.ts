@@ -774,6 +774,13 @@ HOW WORK IS ORGANIZED
   finance stay in months; where {quarter: "Kvartal 1 2027"} covers them
   all. Quarter plans are pages in the quarter's space, quarter goals are
   goals with client and period, quarter tasks have project = the quarter.
+- Every Tuesday at 18:00 the team meets ILS (meeting). During the week
+  anyone adds a meeting_note for the next meeting instead of messaging the
+  client; you add yours with author "karter" (meeting "next" is the
+  default). At the meeting each note gets a conclusion; tasks from a
+  conclusion get meeting_note set. os_update meeting {status: "closed"}
+  carries notes without a conclusion to the next meeting. Notes never go
+  to Telegram, and the client never sees meetings.
 - Script pipeline (status id, then name):
   ${pipe}.
 - The client portal shows scripts (title, status, text), client comments,

@@ -18,6 +18,7 @@ import {
   type Me,
   type Op,
 } from "@/lib/os-mcp/os";
+import M from "../../../public/os-app/meetcore.js";
 import Q from "../../../public/os-app/quarters.js";
 import { flat, type Ctx } from "./ctx";
 import { scheduleOps } from "./schedule";
@@ -120,6 +121,8 @@ export type Entity = {
   after?: (x: Ctx, ops: Op[], before: Doc[]) => Promise<Op[]>;
   noStamp?: 1; // dokumenti bez updatedAt/updatedBy
   idName?: string; // kad id ima značenje (shoot_day: datum)
+  /* ref po nečemu što nije id ni naslov (sastanak: datum, "next"); null = dalje po naslovu */
+  resolve?: (x: Ctx, arg: string, clientId?: string) => Promise<string | null>;
 };
 
 /* ---------------- pomoćno ---------------- */
@@ -152,6 +155,10 @@ export async function refId(
   const a = str(arg).trim();
   if (!a) return "";
   const E = ENTITY[entity];
+  if (E.resolve) {
+    const r = await E.resolve(x, a, scope?.clientId);
+    if (r) return r;
+  }
   const list = (
     await loadEntity(
       x,
@@ -1523,6 +1530,24 @@ const E_TASK: Entity = {
     { k: "start", t: "datetime", w: 1, note: "event start YYYY-MM-DD HH:MM" },
     { k: "end", t: "datetime", w: 1 },
     {
+      k: "meeting",
+      t: "ref",
+      ref: "meeting",
+      db: "meetingId",
+      w: 1,
+      note: "meeting whose conclusion it comes from (To-do of that meeting)",
+      get: async (d, x) =>
+        d.meetingId ? meetingLabel(await meetingById(x, d.meetingId)) : "",
+    },
+    {
+      k: "meeting_note",
+      t: "ref",
+      ref: "meeting_note",
+      db: "meetingNoteId",
+      w: 1,
+      note: "the note whose conclusion it comes from; sets meeting and client",
+    },
+    {
       k: "done",
       t: "bool",
       w: 1,
@@ -1547,6 +1572,11 @@ const E_TASK: Entity = {
     const kind = d.start ? "event" : d.due ? "task" : "none";
     const assignees = d.assignees ?? [x.me.slug];
     const proj = str(d.projectId) ? await x.periodById(d.projectId) : null;
+    const note = str(d.meetingNoteId)
+      ? (await allNotes(x)).find((n) => n.id === d.meetingNoteId)
+      : null;
+    const meetingId = str(d.meetingId) || str(note?.d.meetingId);
+    const mt = meetingId ? await meetingById(x, meetingId) : null;
     return [
       {
         op: "set",
@@ -1555,8 +1585,14 @@ const E_TASK: Entity = {
         data: {
           title: str(d.title),
           assignees,
-          clientId: w.clientId || str(proj?.d.clientId) || "skeylo",
+          clientId:
+            w.clientId ||
+            str(proj?.d.clientId) ||
+            str(mt?.d.clientId) ||
+            "skeylo",
           projectId: str(d.projectId),
+          ...(meetingId ? { meetingId } : {}),
+          ...(note ? { meetingNoteId: note.id } : {}),
           kind,
           due: kind === "task" ? str(d.due) : "",
           start: kind === "event" ? str(d.start) : "",
@@ -2158,6 +2194,389 @@ const E_GOAL: Entity = {
   },
 };
 
+/* ---------------- sastanci (meetcore.js: ista pravila kao OS) ---------------- */
+
+const MEMO = {
+  meetings: new WeakMap<Ctx, Promise<Doc[]>>(),
+  notes: new WeakMap<Ctx, Promise<Doc[]>>(),
+};
+function allMeetings(x: Ctx): Promise<Doc[]> {
+  let p = MEMO.meetings.get(x);
+  if (!p) MEMO.meetings.set(x, (p = docs(x.sb, OS_COLS.meetings)));
+  return p;
+}
+function allNotes(x: Ctx): Promise<Doc[]> {
+  let p = MEMO.notes.get(x);
+  if (!p) MEMO.notes.set(x, (p = docs(x.sb, OS_COLS.meetingNotes)));
+  return p;
+}
+async function meetingById(x: Ctx, id: unknown) {
+  return (await allMeetings(x)).find((m) => m.id === str(id)) || null;
+}
+function meetingLabel(m: Doc | null | undefined) {
+  return m ? str(m.d.title) || M.title(m.d.date) : "";
+}
+const isNext = (a: string) =>
+  ["next", "sledeci", "sledeći", "upcoming", "current"].includes(fold(a));
+/* "next" = sledeći otvoreni sastanak klijenta; datum "2026-12-22" ili "22.12." */
+async function meetingResolve(
+  x: Ctx,
+  arg: string,
+  clientId?: string,
+): Promise<string | null> {
+  const a = str(arg).trim();
+  const ms = await allMeetings(x);
+  if (isNext(a)) {
+    const t = M.today();
+    const cids = clientId
+      ? [clientId]
+      : [
+          ...new Set(
+            ms
+              .filter((m) => m.d.status !== "closed" && str(m.d.date) >= t)
+              .map((m) => str(m.d.clientId)),
+          ),
+        ];
+    if (cids.length > 1)
+      bad("meeting 'next': several clients have meetings; add client.");
+    const n = cids.length ? M.nextOpen(ms.map(flat), cids[0], t) : null;
+    if (!n)
+      bad(
+        `No open meeting${clientId ? " for this client" : ""}. Create one with os_create meeting.`,
+      );
+    return str(n!.id);
+  }
+  const date = M.parseDate(a);
+  if (!date) return null;
+  const hit = ms.filter(
+    (m) =>
+      str(m.d.date) === date && (!clientId || str(m.d.clientId) === clientId),
+  );
+  if (hit.length === 1) return hit[0].id;
+  if (hit.length > 1) bad(`meeting '${a}': ${hit.length} clients; add client.`);
+  return bad(`No meeting on ${M.fmt(date)}.`);
+}
+
+const E_MEETING: Entity = {
+  name: "meeting",
+  col: OS_COLS.meetings,
+  title: "title",
+  scope: "client",
+  list: ["id", "title", "date", "status", "notes"],
+  ops: "cu",
+  desc: "client meeting (ILS: every Tuesday 18:00); its notes are meeting_note. status closed carries every note without a conclusion to the next meeting and creates that meeting if missing",
+  cv: "never",
+  sort: (a, b) =>
+    str(a.d.date).localeCompare(str(b.d.date)) ||
+    str(a.d.time).localeCompare(str(b.d.time)),
+  resolve: meetingResolve,
+  fields: [
+    fClient("c", true),
+    {
+      k: "title",
+      t: "str",
+      w: 1,
+      note: 'default "Utorak DD.MM.YYYY."',
+    },
+    {
+      k: "date",
+      t: "date",
+      w: 1,
+      note: "default the coming Tuesday",
+    },
+    { k: "time", t: "time", w: 1, note: "default 18:00" },
+    {
+      k: "attendees",
+      t: "str",
+      w: 1,
+      note: "free text (guests are not team members); default from the previous meeting",
+    },
+    {
+      k: "status",
+      t: "enum",
+      vals: ["open", "closed"],
+      w: 1,
+      note: "closed = meeting done: notes without a conclusion move to the next meeting (carried)",
+    },
+    { k: "closedAt", t: "stamp" },
+    {
+      k: "notes",
+      t: "num",
+      get: async (_d, x, doc) =>
+        (await allNotes(x)).filter((n) => n.d.meetingId === doc.id).length,
+    },
+    {
+      k: "open_notes",
+      t: "num",
+      note: "notes still without a conclusion",
+      get: async (_d, x, doc) =>
+        (await allNotes(x)).filter(
+          (n) => n.d.meetingId === doc.id && M.noteStatus(flat(n)) === "open",
+        ).length,
+    },
+    fCreated,
+  ],
+  include: {
+    async notes(x, ds) {
+      const ids = new Set(ds.map((d) => d.id));
+      const m = new Map<string, unknown>();
+      const list = (await allNotes(x))
+        .filter((n) => ids.has(str(n.d.meetingId)))
+        .sort(
+          (a, b) =>
+            Number(!!a.d.carriedFrom) - Number(!!b.d.carriedFrom) ||
+            num(a.d.order) - num(b.d.order),
+        );
+      for (const n of list) {
+        const k = str(n.d.meetingId);
+        m.set(k, [
+          ...((m.get(k) as unknown[]) || []),
+          {
+            id: n.id.slice(0, 8),
+            author: await authorName(x, n.d.author),
+            date: stamp(n.d.createdAt).slice(0, 10),
+            text: str(n.d.text),
+            conclusion: str(n.d.conclusion),
+            status: M.noteStatus(flat(n)),
+            ...(n.d.carriedFrom ? { carried_from_last_meeting: true } : {}),
+          },
+        ]);
+      }
+      return m;
+    },
+    async tasks(x, ds) {
+      return byParent(x, OS_COLS.tasks, "meetingId", ds, (t) => ({
+        id: t.id.slice(0, 8),
+        title: str(t.d.title),
+        assignees: arr(t.d.assignees).join(", "),
+        due: str(t.d.due),
+        done: !!t.d.done,
+      }));
+    },
+  },
+  async create(x, w, id) {
+    const d = w.data;
+    const t = M.today();
+    const date = str(d.date) || M.upcomingTuesday(t);
+    const ms = (await allMeetings(x)).filter(
+      (m) => str(m.d.clientId) === w.clientId,
+    );
+    const dup = ms.find((m) => str(m.d.date) === date);
+    if (dup)
+      bad(
+        `${meetingLabel(dup)} already exists (${dup.id.slice(0, 8)}). Use os_update.`,
+      );
+    const now = Date.now();
+    const base = M.fresh(ms.map(flat), w.clientId, date, {
+      now,
+      me: x.me.slug,
+      ...(d.time ? { time: str(d.time) } : {}),
+      ...("attendees" in d ? { attendees: str(d.attendees) } : {}),
+    });
+    return [
+      {
+        op: "set",
+        col: OS_COLS.meetings,
+        id,
+        data: {
+          ...base,
+          ...(str(d.title) ? { title: str(d.title) } : {}),
+          ...(d.status === "closed"
+            ? bad("Create it open; close it with os_update.")
+            : {}),
+          ...stampOf(x),
+        },
+      },
+    ];
+  },
+  async update(x, w, cur) {
+    const p: Data = { ...w.data };
+    if ("date" in p && str(p.date) !== str(cur.d.date)) {
+      p.order = M.order(p.date);
+      if (!("title" in p) && str(cur.d.title) === M.title(cur.d.date))
+        p.title = M.title(p.date);
+    }
+    if (p.status === "closed" && cur.d.status !== "closed") {
+      delete p.status;
+      const ms = (await allMeetings(x)).filter(
+        (m) => str(m.d.clientId) === str(cur.d.clientId),
+      );
+      const ns = (await allNotes(x)).filter((n) => n.d.meetingId === cur.id);
+      const v = new Map([...ms, ...ns].map((d) => [d.id, d.v]));
+      const plan = M.closePlan(
+        { ...flat(cur), ...p },
+        ns.map(flat),
+        ms.map(flat),
+        { now: Date.now(), me: x.me.slug, newId },
+      );
+      const who = by(x.me);
+      type P = { op: string; col: string; id: string; data: Data };
+      return (plan.ops as P[]).map((o, i) => ({
+        ...o,
+        data: {
+          ...(i === 0 ? p : {}),
+          ...o.data,
+          ...("updatedBy" in o.data ? { updatedBy: who } : {}),
+        },
+        ...(o.op === "patch" && v.has(o.id) ? { expect_v: v.get(o.id) } : {}),
+      })) as Op[];
+    }
+    if (p.status === "open" && cur.d.status === "closed")
+      Object.assign(p, { closedAt: null, closedBy: null });
+    return [
+      {
+        op: "patch",
+        col: OS_COLS.meetings,
+        id: cur.id,
+        data: { ...p, ...stampOf(x) },
+      },
+    ];
+  },
+};
+
+async function authorName(x: Ctx, a: unknown) {
+  const s = str(a);
+  if (!s) return "";
+  if (s === M.KARTER) return "Karter";
+  return (await x.personName(s)) || s;
+}
+
+const E_MEETING_NOTE: Entity = {
+  name: "meeting_note",
+  col: OS_COLS.meetingNotes,
+  title: "text",
+  scope: "client",
+  list: ["id", "author", "text", "conclusion", "status"],
+  ops: "cud",
+  desc: "note for a meeting: added during the week, concluded at the meeting (no Telegram)",
+  cv: "never",
+  sort: (a, b) =>
+    num(a.d.order) - num(b.d.order) || num(a.d.createdAt) - num(b.d.createdAt),
+  fields: [
+    {
+      k: "meeting",
+      t: "ref",
+      ref: "meeting",
+      db: "meetingId",
+      w: "c",
+      note: 'id, date ("2026-12-22") or "next" (the client\'s next open meeting; default)',
+      get: async (d, x) => meetingLabel(await meetingById(x, d.meetingId)),
+      set: async (v, x, w) => ({
+        meetingId: await refId(
+          x,
+          "meeting",
+          v,
+          w.clientId ? { clientId: w.clientId } : undefined,
+        ),
+      }),
+    },
+    { ...fClient("c", false), note: "default from the meeting" },
+    {
+      k: "author",
+      t: "str",
+      w: "c",
+      note: '"karter" (you, the Claude agent), a team member or me (default)',
+      get: (d, x) => authorName(x, d.author),
+      set: async (v, x) => {
+        const a = str(v).trim();
+        if (!a) return {};
+        if (["karter", "claude"].includes(fold(a))) return { author: M.KARTER };
+        return { author: await x.person(a) };
+      },
+    },
+    { k: "text", t: "md", w: 1, req: 1, edit: "md" },
+    {
+      k: "conclusion",
+      t: "md",
+      w: 1,
+      edit: "md",
+      note: 'written at the meeting; "" clears it',
+    },
+    {
+      k: "status",
+      t: "enum",
+      vals: M.STATUSES,
+      note: "read-only: concluded once it has a conclusion; carried = moved on to the next meeting",
+      get: (d) => M.noteStatus(d),
+    },
+    {
+      k: "carried_from",
+      t: "ref",
+      ref: "meeting_note",
+      db: "carriedFrom",
+      note: "the note on the previous meeting it was carried from",
+    },
+    { k: "order", t: "num", w: 1 },
+    fCreated,
+    fUpdated,
+  ],
+  async create(x, w, id) {
+    const d = w.data;
+    const ops: Op[] = [];
+    let mt = d.meetingId ? await meetingById(x, d.meetingId) : null;
+    if (!mt) {
+      if (!w.clientId) bad("meeting_note: give meeting or client.");
+      const ms = (await allMeetings(x)).filter(
+        (m) => str(m.d.clientId) === w.clientId,
+      );
+      const n = M.nextOpen(ms.map(flat), w.clientId, M.today());
+      if (n) mt = ms.find((m) => m.id === n.id) || null;
+      else {
+        // klijent još nema sledeći sastanak: nastaje za prvi utorak
+        const mid = newId();
+        const now = Date.now();
+        const data = {
+          ...M.fresh(ms.map(flat), w.clientId, M.upcomingTuesday(M.today()), {
+            now,
+            me: x.me.slug,
+          }),
+          ...stampOf(x),
+        };
+        ops.push({ op: "set", col: OS_COLS.meetings, id: mid, data });
+        mt = { id: mid, v: 0, d: data };
+        (await allMeetings(x)).push(mt);
+      }
+    }
+    if (mt!.d.status === "closed")
+      bad(
+        `${meetingLabel(mt)} is closed. Add the note to the next meeting (meeting "next").`,
+      );
+    if (w.clientId && str(mt!.d.clientId) !== w.clientId)
+      bad(`${meetingLabel(mt)} belongs to another client.`);
+    const conclusion = str(d.conclusion);
+    ops.push({
+      op: "set",
+      col: OS_COLS.meetingNotes,
+      id,
+      data: {
+        meetingId: mt!.id,
+        clientId: str(mt!.d.clientId),
+        author: str(d.author) || x.me.slug,
+        text: str(d.text),
+        conclusion,
+        status: M.noteStatus(null, conclusion),
+        carriedFrom: null,
+        ...created(x),
+        ...(typeof d.order === "number" ? { order: d.order } : {}),
+        ...stampOf(x),
+      },
+    });
+    return ops;
+  },
+  async update(x, w, cur) {
+    const p: Data = { ...w.data };
+    if ("conclusion" in p) p.status = M.noteStatus(cur.d, p.conclusion);
+    return [
+      {
+        op: "patch",
+        col: OS_COLS.meetingNotes,
+        id: cur.id,
+        data: { ...p, ...stampOf(x) },
+      },
+    ];
+  },
+};
+
 const E_CLIENT_PAGE: Entity = {
   name: "client_page",
   col: OS_COLS.cpages,
@@ -2345,6 +2764,8 @@ export const ENTITIES: Entity[] = [
   E_FINANCE,
   E_ANGLE,
   E_GOAL,
+  E_MEETING,
+  E_MEETING_NOTE,
   E_CLIENT_PAGE,
   E_LEAD,
   E_MODEL,
@@ -2379,6 +2800,8 @@ export const WRITABLE_COLS = [
   "goals",
   "cpages",
   "leads",
+  "meetings",
+  "meetingNotes",
 ] as const;
 
 export function entityOf(name: unknown): Entity {
