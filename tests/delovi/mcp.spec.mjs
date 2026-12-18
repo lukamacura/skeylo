@@ -59,6 +59,7 @@ const SECTIONS = [
   ["##", "Web Page", 11900],
 ];
 const BIG = SECTIONS.map(([h, t, n]) => `${h} ${t}\n\n${body(n, { table: t === "USPs" })}`).join("\n\n");
+const GROUPS = `# Radnja\n\nUvod.\n\n---\n\n## Eksterijer\n\n---\n\n### 1. Nalepnice\n\n${body(600)}\n\n---\n\n### 2. Reklama\n\n${body(600)}\n\n---\n\n## Enterijer\n\n---\n\n### 3. Kasa\n\n${body(600)}\n\n---\n\nNapomena na kraju.`;
 const AMBIG = `# Ponuda\n\n${body(800)}\n\n## Avatar kupca\n\n${body(900)}\n\n## Avatar konkurencije\n\n${body(900)}\n\n## Šta nudimo\n\n${body(700)}\n\n---\n\nKraj posle linije.`;
 const HUGE_SECTION = `# Plan\n\n${body(2000)}\n\n## Veliki deo\n\n${body(14000)}\n\n### Podnaslov\n\n${body(16000)}\n\n## Posle\n\n${body(2000)}`;
 const SHORT = `## Kratko\n\n${body(5000)}`;
@@ -93,6 +94,7 @@ const db = createDb({
     S(...page(2, HUGE_SECTION));
     S(...page(3, SHORT));
     S(...page(4, MID));
+    S(...page(5, GROUPS));
     for (let i = 10; i < 30; i++) S(...page(i, `## Strana ${i}\n\n${body(30000 + i * 300)}`));
     S("scripts", ID("SC"), { title: "VSL", clientId: "ils", body: HTML, status: "write", order: 1, createdAt: 1 });
     S("cpages", ID("CP"), { clientId: "ils", title: "Plan", icon: "📄", body: HTML, order: 1, createdAt: 1 });
@@ -197,9 +199,9 @@ test("4. outline=true: naslovi sa nivoom, dužinom i delom, bez teksta, < 1.500"
   assert.equal(lines[0], `page.content — ${BIG.length} chars, 3 parts`);
   const b = bounds(BIG, 20000);
   const p = (h) => { const at = BIG.indexOf(h); return b.findIndex((x, i) => i > 0 && at < x); };
-  const intro = BIG.indexOf("## USPs");
+  const intro = BIG.slice(0, BIG.indexOf("## USPs")).trimEnd().length;
   assert.match(o, new RegExp(`^# Skeylo Performance \\(p1, ${intro} chars\\)$`, "m"));
-  const ca = BIG.indexOf("## Web Page") - BIG.indexOf("## Customer Avatar");
+  const ca = BIG.slice(BIG.indexOf("## Customer Avatar"), BIG.indexOf("## Web Page")).trimEnd().length;
   assert.match(o, new RegExp(`^## Customer Avatar \\(p${p("## Customer Avatar")}, ${ca} chars\\)$`, "m"));
   assert.match(o, new RegExp(`^### Avatar 1 \\(p${p("### Avatar 1")}, \\d+ chars\\)$`, "m"));
   assert.match(o, /^## Web Page \(p3, \d+ chars\)$/m);
@@ -236,6 +238,16 @@ test("5. section po naslovu: tačna sekcija sa ### i prev/next; 'avatar' isto; v
   const f = await call("os_get", { entity: "page", ids: [ID("PG", 1)], section: "Kraj posle" });
   assert.equal(split(f.content).text, "Kraj posle linije.");
   assert.match(split(f.content).foot, /^\[section "Kraj posle" · 18 chars · prev: "Šta nudimo" · next: none\]$/);
+  // --- posle koga odmah ide podnaslov ne završava grupu; --- pa običan tekst završava
+  const gr = await call("os_get", { entity: "page", ids: [ID("PG", 5)], section: "eksterijer" });
+  const gt = split(gr.content).text;
+  assert.equal(gt, GROUPS.slice(GROUPS.indexOf("## Eksterijer"), GROUPS.indexOf("---\n\n## Enterijer")).trimEnd());
+  assert.ok(gt.includes("### 1. Nalepnice") && gt.includes("### 2. Reklama"));
+  assert.equal(split(gr.content).foot, `[section "Eksterijer" · ${gt.length} chars · prev: "Radnja" · next: "Enterijer"]`);
+  const en = split((await call("os_get", { entity: "page", ids: [ID("PG", 5)], section: "enterijer" })).content);
+  assert.ok(en.text.includes("### 3. Kasa") && !en.text.includes("Napomena na kraju"));
+  const ol = (await call("os_get", { entity: "page", ids: [ID("PG", 5)], outline: true })).content;
+  assert.match(ol, new RegExp(`^## Eksterijer \\(p1, ${gt.length} chars\\)$`, "m"));
   const g = await call("os_get", { entity: "page", ids: [ID("PG", 1)], section: "nema ovoga" });
   assert.equal(g.section, "'nema ovoga' not found");
   assert.equal(g.content, undefined);

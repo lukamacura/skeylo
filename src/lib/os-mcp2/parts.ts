@@ -74,7 +74,7 @@ function structMd(t: string): Struct {
     soft = new Uint8Array(n + 1);
   const cands: number[][] = [[], [], [], [], [], [], []];
   const heads: Omit<Head, "end">[] = [];
-  const rules: number[] = [];
+  const rules: [number, number][] = []; // [početak, kraj] linije --- ili <hr>
   let fence: number | null = null;
   let table: number | null = null;
   let prev: { s: string; rule: boolean } | null = null;
@@ -107,7 +107,7 @@ function structMd(t: string): Struct {
       rule = /^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(s);
       if (h && clean(h[2]))
         heads.push({ lvl: h[1].length, title: clean(h[2]), at: a });
-      if (rule) rules.push(a);
+      if (rule) rules.push([a, b]);
       if (a > 0) {
         if (h) cands[1].push(a);
         if (prev?.rule) cands[2].push(a);
@@ -126,7 +126,7 @@ function structMd(t: string): Struct {
   for (let m; (m = HARD.exec(t)); ) mark(hard, m.index, m.index + m[0].length);
   sentenceAndWords(t, cands);
   for (const c of cands) c.sort((x, y) => x - y);
-  return { mode: "md", heads: withEnds(heads, rules, n), cands, hard, soft };
+  return { mode: "md", heads: withEnds(heads, rules, t), cands, hard, soft };
 }
 
 function structHtml(t: string): Struct {
@@ -135,7 +135,7 @@ function structHtml(t: string): Struct {
     soft = new Uint8Array(n + 1);
   const cands: number[][] = [[], [], [], [], [], [], []];
   const heads: Omit<Head, "end">[] = [];
-  const rules: number[] = [];
+  const rules: [number, number][] = []; // [početak, kraj] linije --- ili <hr>
   const H = /<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1\s*>/gi;
   for (let m; (m = H.exec(t)); ) {
     const title = clean(m[2]);
@@ -144,7 +144,7 @@ function structHtml(t: string): Struct {
   }
   const HR = /<hr\b[^>]*>/gi;
   for (let m; (m = HR.exec(t)); ) {
-    rules.push(m.index);
+    rules.push([m.index, m.index + m[0].length]);
     cands[2].push(m.index + m[0].length);
   }
   const END =
@@ -159,11 +159,18 @@ function structHtml(t: string): Struct {
   for (let m; (m = TAG.exec(t)); ) mark(hard, m.index, m.index + m[0].length);
   sentenceAndWords(t, cands);
   for (const c of cands) c.sort((x, y) => x - y);
-  return { mode: "html", heads: withEnds(heads, rules, n), cands, hard, soft };
+  return { mode: "html", heads: withEnds(heads, rules, t), cands, hard, soft };
 }
 
-/* sekcija traje do sledećeg naslova istog ili višeg nivoa ili do --- */
-function withEnds(hs: Omit<Head, "end">[], rules: number[], n: number): Head[] {
+/* sekcija traje do sledećeg naslova istog ili višeg nivoa ili do ---. Izuzetak: --- posle
+   koga odmah dolazi njen podnaslov ("## Eksterijer", ---, "### 1. …") je samo razdelnik
+   unutar sekcije, inače bi grupa imala samo naslov. */
+function withEnds(
+  hs: Omit<Head, "end">[],
+  rules: [number, number][],
+  t: string,
+): Head[] {
+  const n = t.length;
   return hs.map((h, i) => {
     let end = n;
     for (let j = i + 1; j < hs.length; j++)
@@ -171,8 +178,16 @@ function withEnds(hs: Omit<Head, "end">[], rules: number[], n: number): Head[] {
         end = hs[j].at;
         break;
       }
-    const r = rules.find((x) => x > h.at);
-    if (r !== undefined && r < end) end = r;
+    for (const [ra, rb] of rules) {
+      if (ra <= h.at) continue;
+      if (ra >= end) break;
+      const g = hs.find((x) => x.at > ra);
+      const sub = g && g.lvl > h.lvl && !t.slice(rb, g.at).trim();
+      if (!sub) {
+        end = ra;
+        break;
+      }
+    }
     return { ...h, end };
   });
 }
@@ -324,7 +339,9 @@ export function outline(t: string, label: string, max: number): string {
   const title = hs.length > 1 && hs[0].end > hs[hs.length - 1].at;
   const line = (h: Head) =>
     `${"#".repeat(h.lvl)} ${h.title.length > 60 ? h.title.slice(0, 59) + "…" : h.title} (p${partOf(b, h.at)}, ${
-      title && h === hs[0] ? hs[1].at - h.at : h.end - h.at
+      title && h === hs[0]
+        ? t.slice(h.at, hs[1].at).trimEnd().length
+        : t.slice(h.at, h.end).trimEnd().length
     } chars)`;
   const intro = t.slice(0, hs[0].at).trim()
     ? [`(intro) (p1, ${hs[0].at} chars)`]
