@@ -18,7 +18,8 @@ import {
   type Me,
   type Op,
 } from "@/lib/os-mcp/os";
-import type { Ctx } from "./ctx";
+import Q from "../../../public/os-app/quarters.js";
+import { flat, type Ctx } from "./ctx";
 import { scheduleOps } from "./schedule";
 import { htmlView, mdView } from "./text";
 import { arr, bad, DATE, fold, MONTHS, num, stamp, str, today } from "./util";
@@ -40,7 +41,15 @@ export type FT =
   | "persons"
   | "models"
   | "ref"
+  | "quarter"
   | "stamp";
+
+/* where {quarter}: kvartali iz filtera i njihovi meseci */
+export type QSet = {
+  ids: Set<string>;
+  months: Set<string>;
+  qs: Data[]; // ravni kvartali (quarters.js)
+};
 
 export type Field = {
   k: string;
@@ -61,6 +70,10 @@ export type Field = {
   /* text_edits/append: md = Markdown iz OS-a (boje ostaju), html = HTML viđen kao Markdown,
      plain = tekst kakav jeste, script = tekst skripte (md ili body) */
   edit?: "md" | "html" | "plain" | "script";
+  /* polje tipa period: "quarter" = mora biti kvartal (cilj), inače kvartal nije dozvoljen */
+  pt?: "quarter";
+  /* t "quarter": da li zapis spada u kvartale iz filtera (podrazumevano: monthId u mesecima) */
+  qm?: (d: Data, q: QSet) => boolean;
 };
 
 /* stanje jednog zapisa dok se gradi upis */
@@ -245,6 +258,19 @@ const fPeriod = (w: 1 | "c" = 1): Field => ({
 const fCreated: Field = { k: "created", t: "stamp", db: "createdAt" };
 const fUpdated: Field = { k: "updated", t: "stamp", db: "updatedAt" };
 
+/* kvartal zapisa iz njegovog meseca (samo čitanje); where {quarter} obuhvata sve mesece kvartala */
+const qLabel = async (x: Ctx, p: Doc | null | undefined) =>
+  p ? x.periodLabel(p.d.type === "quarter" ? p : await x.parentQuarter(p)) : "";
+const fQuarter = (
+  note = "read-only; where {quarter} covers all its months",
+): Field => ({
+  k: "quarter",
+  t: "quarter",
+  db: "monthId",
+  note,
+  get: async (d, x) => qLabel(x, await x.periodById(d.monthId)),
+});
+
 /* ---------------- skripta: tekst ---------------- */
 
 /* tekst skripte kao Markdown: md kad odgovara body-ju (OS editor), inače iz body-ja */
@@ -353,9 +379,9 @@ const E_PERIOD: Entity = {
   col: OS_COLS.items,
   title: "title",
   scope: "client",
-  list: ["id", "title", "type"],
+  list: ["id", "title", "type", "parent"],
   ops: "cu",
-  desc: "month, cycle, platform or project of a client",
+  desc: "month, quarter, cycle, platform or project of a client; a month can belong to a quarter (parent), set from its date",
   cv: "title",
   fields: [
     fClient(),
@@ -371,7 +397,7 @@ const E_PERIOD: Entity = {
       t: "str",
       w: 1,
       cv: 1,
-      note: "month: default month name",
+      note: 'month: default month name; quarter: default "Kvartal N YYYY"',
       get: (d, x, doc) => x.periodLabel(doc),
     },
     { k: "year", t: "num", w: 1 },
@@ -379,7 +405,7 @@ const E_PERIOD: Entity = {
       k: "month",
       t: "num",
       w: 1,
-      note: '1-12; or month "2027-01" sets year too',
+      note: '1-12; or month "2027-01" sets year too; quarter: any month of it',
       set: (v) => {
         const m = /^(\d{4})-(\d{1,2})$/.exec(str(v));
         if (m) return { year: +m[1], month: +m[2] };
@@ -387,6 +413,15 @@ const E_PERIOD: Entity = {
         if (!(n >= 1 && n <= 12)) bad("month: 1-12 or YYYY-MM.");
         return { month: n };
       },
+    },
+    {
+      k: "parent",
+      t: "ref",
+      ref: "period",
+      db: "parentId",
+      w: 1,
+      note: "quarter of a month; set automatically from the month's date",
+      get: async (_d, x, doc) => x.periodLabel(await x.parentQuarter(doc)),
     },
     { k: "order", t: "num", w: 1 },
     {
@@ -433,6 +468,28 @@ const E_PERIOD: Entity = {
         month,
         title: str(d.title) || MONTHS[month - 1],
       });
+    } else if (d.type === "quarter") {
+      // godina i redni broj: iz year/month ili iz naslova ("Kvartal 2 2027", "K2 2027")
+      const qp = Q.parse(str(d.title));
+      const year = num(d.year) || qp?.year || 0;
+      const n = num(d.month) ? Q.qOf(num(d.month)) : qp?.q || 0;
+      if (!year || !n)
+        bad(
+          'A quarter needs year and month (any month of it, or "2027-04"), or a title like "Kvartal 2 2027".',
+        );
+      const dup = (await x.periodsOf(w.clientId)).find(
+        (p) =>
+          p.d.type === "quarter" && num(p.d.year) === year && Q.nOf(p.d) === n,
+      );
+      if (dup)
+        bad(
+          `${x.periodLabel(dup)} already exists for this client (${dup.id.slice(0, 8)}).`,
+        );
+      Object.assign(d, {
+        year,
+        month: Q.startOf(n),
+        title: str(d.title) || Q.label(n, year),
+      });
     } else if (!str(d.title)) bad("title is required for this period type.");
     return [
       {
@@ -447,6 +504,80 @@ const E_PERIOD: Entity = {
         },
       },
     ];
+  },
+  /* veza mesec → kvartal (public/os-app/quarters.js), za ceo poziv odjednom: novi mesec dobija
+     kvartal, promenjen datum ga menja, novi kvartal preuzima mesece bez kvartala */
+  async after(x, ops) {
+    const work = new Map((await x.periods()).map((p) => [p.id, flat(p)]));
+    const vOf = new Map((await x.periods()).map((p) => [p.id, p.v]));
+    type W = Extract<Op, { data: Data }>;
+    const mine = ops.filter(
+      (o): o is W =>
+        o.col === OS_COLS.items && (o.op === "set" || o.op === "patch"),
+    );
+    for (const o of mine)
+      work.set(
+        o.id,
+        o.op === "set"
+          ? { ...o.data, id: o.id }
+          : { ...work.get(o.id), ...o.data, id: o.id },
+      );
+    const items = [...work.values()];
+    const name = (p: Data) =>
+      x.periodLabel({ id: str(p.id), v: 0, d: p } as Doc);
+    for (const o of mine) {
+      const it = work.get(o.id)!;
+      const explicit = "parentId" in o.data;
+      if (it.type !== "month") {
+        if (explicit && it.parentId)
+          bad(
+            it.type === "quarter"
+              ? "A quarter has no parent."
+              : "Only a month can have a parent quarter.",
+          );
+        continue;
+      }
+      if (explicit) {
+        if (!it.parentId) {
+          o.data.parentId = null;
+          continue;
+        }
+        const q = work.get(str(it.parentId));
+        if (!q || !Q.isQ(q) || q.clientId !== it.clientId)
+          bad(`parent: ${q ? name(q) : "it"} is not a quarter of this client.`);
+        if (!Q.contains(q, it))
+          bad(`parent: ${name(it)} is not in ${name(q!)}.`);
+        continue;
+      }
+      if (o.op === "patch" && !("year" in o.data) && !("month" in o.data))
+        continue;
+      const q = Q.quarterFor(items, str(it.clientId), it.year, it.month);
+      const want = q ? q.id : null;
+      if ((it.parentId || null) !== want) {
+        if (want || o.op === "patch") o.data.parentId = want;
+        it.parentId = want;
+      }
+    }
+    const extra: Op[] = [];
+    for (const o of mine) {
+      const q = work.get(o.id)!;
+      if (o.op !== "set" || q.type !== "quarter") continue;
+      for (const m of items)
+        if (
+          m.clientId === q.clientId &&
+          Q.contains(q, m) &&
+          !Q.parentOf(items, m) &&
+          !mine.some((p) => p.id === m.id)
+        )
+          extra.push({
+            op: "patch",
+            col: OS_COLS.items,
+            id: str(m.id),
+            data: { parentId: q.id },
+            expect_v: vOf.get(str(m.id)),
+          });
+    }
+    return extra;
   },
   noStamp: 1,
 };
@@ -484,6 +615,7 @@ const E_SCRIPT: Entity = {
   fields: [
     fClient(),
     fPeriod(),
+    fQuarter(),
     { k: "title", t: "str", w: 1, cv: 1, req: 1 },
     {
       k: "status",
@@ -772,6 +904,7 @@ const E_CREATIVE: Entity = {
   fields: [
     fClient("c", false),
     { ...fPeriod(), w: undefined },
+    fQuarter(),
     { k: "title", t: "str", w: 1, cv: 1 },
     {
       k: "kind",
@@ -1269,6 +1402,7 @@ const E_REPORT: Entity = {
   fields: [
     fClient(),
     fPeriod(),
+    fQuarter(),
     { k: "title", t: "str", w: 1, cv: 1, req: 1 },
     { k: "loom", t: "str", w: 1, cv: 1 },
     { k: "href", t: "str", w: 1, cv: 1, note: "link instead of HTML" },
@@ -1364,7 +1498,20 @@ const E_TASK: Entity = {
       ref: "period",
       db: "projectId",
       w: 1,
-      note: "project period",
+      note: "period it belongs to, e.g. a quarter; sets client too",
+      get: async (d, x) =>
+        d.projectId
+          ? x.periodLabel(await x.periodById(d.projectId)) || str(d.projectId)
+          : "",
+    },
+    {
+      ...fQuarter(
+        "read-only; where {quarter} = project is the quarter or one of its months",
+      ),
+      db: "projectId",
+      get: async (d, x) => qLabel(x, await x.periodById(d.projectId)),
+      qm: (d, q) =>
+        q.ids.has(str(d.projectId)) || q.months.has(str(d.projectId)),
     },
     {
       k: "due",
@@ -1399,6 +1546,7 @@ const E_TASK: Entity = {
     if (d.due && d.start) bad("A task has due or start, not both.");
     const kind = d.start ? "event" : d.due ? "task" : "none";
     const assignees = d.assignees ?? [x.me.slug];
+    const proj = str(d.projectId) ? await x.periodById(d.projectId) : null;
     return [
       {
         op: "set",
@@ -1407,7 +1555,7 @@ const E_TASK: Entity = {
         data: {
           title: str(d.title),
           assignees,
-          clientId: w.clientId || "skeylo",
+          clientId: w.clientId || str(proj?.d.clientId) || "skeylo",
           projectId: str(d.projectId),
           kind,
           due: kind === "task" ? str(d.due) : "",
@@ -1880,6 +2028,26 @@ const E_FINANCE: Entity = {
     },
     { ...fClient(1, false) },
     { k: "period", t: "period", db: "monthId", w: 1 },
+    {
+      ...fQuarter(
+        "read-only; where {quarter} = entries of its months (by period, else client + month)",
+      ),
+      get: async (d, x) => {
+        if (d.monthId) return qLabel(x, await x.periodById(d.monthId));
+        if (!d.clientId) return "";
+        const [y, m] = ymOf(d).split("-");
+        return x.periodLabel(await x.quarterFor(str(d.clientId), y, m));
+      },
+      qm: (d, q) => {
+        if (d.monthId) return q.months.has(str(d.monthId));
+        const [y, m] = ymOf(d).split("-").map(Number);
+        return q.qs.some((p) => {
+          const r = Q.range(p);
+          const k = y * 12 + m - 1;
+          return p.clientId === d.clientId && k >= r.from && k <= r.to;
+        });
+      },
+    },
     { k: "who", t: "person", w: 1, note: "team member for pay/exp" },
     { k: "note", t: "text", w: 1 },
     { k: "invoice", t: "str", db: "invoiceNo" },
@@ -1943,10 +2111,22 @@ const E_GOAL: Entity = {
   title: "title",
   list: ["id", "title", "current", "target", "deadline"],
   ops: "cud",
-  desc: "team Top Goal",
+  desc: "Top Goal: a team goal (no client) or a client's quarter goal (client + period)",
   sort: byOrder,
   fields: [
     { k: "title", t: "str", w: 1, req: 1 },
+    {
+      ...fClient(1, false),
+      note: 'quarter goal of this client; "" = team goal again',
+    },
+    {
+      k: "period",
+      t: "period",
+      db: "periodId",
+      w: 1,
+      pt: "quarter",
+      note: 'the quarter, e.g. "Kvartal 1 2027" (client required)',
+    },
     { k: "current", t: "num", w: 1 },
     { k: "target", t: "num", w: 1 },
     { k: "deadline", t: "date", w: 1 },
@@ -1959,6 +2139,23 @@ const E_GOAL: Entity = {
       set: (v) => ({ doneAt: v ? Date.now() : null }),
     },
   ],
+  async update(x, w, cur) {
+    const p = { ...w.data };
+    if ("client" in w.input && !str(w.input.client).trim())
+      Object.assign(p, { clientId: null, periodId: null }); // ponovo timski cilj
+    else if ("clientId" in p && !("periodId" in p) && cur.d.periodId) {
+      const per = await x.periodById(cur.d.periodId);
+      if (!per || per.d.clientId !== p.clientId) p.periodId = null;
+    }
+    return [
+      {
+        op: "patch",
+        col: OS_COLS.goals,
+        id: cur.id,
+        data: { ...p, ...stampOf(x) },
+      },
+    ];
+  },
 };
 
 const E_CLIENT_PAGE: Entity = {

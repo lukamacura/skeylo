@@ -3026,6 +3026,45 @@ html.noscroll {
 .prow:hover .pline {
   transform: scaleX(1);
 }
+/* kvartal: naslov grupe meseci na šini (samo naziv, ne vodi nigde) */
+.aqh {
+  position: relative;
+  padding: 18px 0 2px 6px;
+  font-family: var(--f-display);
+  font-size: clamp(19px, 1.9vw, 23px);
+  font-style: italic;
+  line-height: 1.1;
+  font-weight: 800;
+  font-style: italic;
+  letter-spacing: -0.015em;
+}
+.aqh:first-child {
+  padding-top: 0;
+}
+.aqh span {
+  background: var(--metal);
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.aqh::before {
+  content: "";
+  position: absolute;
+  left: -38px;
+  bottom: 6px;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  transform: rotate(45deg);
+  background: var(--bg);
+  border: 2px solid var(--rose-1);
+  box-shadow: 0 0 14px rgba(240, 238, 234, 0.45);
+}
+.arch.enter .aqh {
+  animation: rowin 0.8s var(--ease) both;
+  animation-delay: calc(0.45s + var(--i) * 0.14s);
+}
 .arch.enter .arow {
   animation: rowin 0.8s var(--ease) both;
   animation-delay: calc(0.45s + var(--i) * 0.14s);
@@ -7028,6 +7067,9 @@ html.noscroll {
   }
   .prow .node {
     left: -30px;
+  }
+  .aqh::before {
+    left: -29px;
   }
   .prow .pidx {
     font-size: 30px;

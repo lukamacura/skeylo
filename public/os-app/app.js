@@ -368,6 +368,7 @@
   let FN = null; // Skeylo Finance (finance.js)
   let GL = null; // Top Goals (goals.js)
   let KL = null; // Kalendar (kalendar.js + calcore.js)
+  const QS = window.SKQuarters; // kvartali: veza mesec → kvartal (quarters.js)
   FALLBACK.entities = [];
   FALLBACK.dayItems = [];
   FALLBACK.notes = [
@@ -838,6 +839,7 @@
   function refresh(col) {
     if (!$("#pm").hidden) renderPM();
     if (!$("#mh").hidden) renderMH();
+    if (!$("#qv").hidden && !tBusy) renderQV();
     if (!$("#rp").hidden) renderRP();
     if (!$("#fin").hidden && $("#wiz").hidden) renderFIN();
     if (FN && !$("#money").hidden) FN.render();
@@ -893,6 +895,7 @@
     "goals",
     "pm",
     "mh",
+    "qv",
     "fin",
     "money",
     "fak",
@@ -1050,6 +1053,24 @@
       show("rp");
       firstRP = true;
       renderRP();
+    } else if (h.startsWith("q-")) {
+      /* q-{kvartal}, q-{kvartal}~{tab} */
+      const x = h.slice(2),
+        k = x.indexOf("~"),
+        id = k < 0 ? x : x.slice(0, k);
+      const same = view.name === "qv" && view.id === id && !$("#qv").hidden;
+      view = { name: "qv", id, tab: (k < 0 ? "" : x.slice(k + 1)) || "plan" };
+      if (!same) {
+        show("qv");
+        firstQV = true;
+      } else qvTabAnim = true;
+      renderQV();
+    } else if (
+      h.startsWith("m-") &&
+      (S.items.find((i) => i.id === h.slice(2)) || {}).type === "quarter"
+    ) {
+      history.replaceState(null, "", "#q-" + h.slice(2));
+      route();
     } else if (h.startsWith("m-")) {
       view = { name: "mh", id: h.slice(2) };
       show("mh");
@@ -1404,6 +1425,41 @@
   }
 
   /* ---------------- project manager ---------------- */
+  /* redovi kolone klijenta: kvartal je grupa svojih meseci (quarters.js), a mesec sa kvartalom
+     ne stoji sam. Klijent bez kvartala ima redosled po order-u, kao ranije. */
+  function pmEntries(items) {
+    const list = items.filter((i) => i.type !== "platform");
+    const byOrder = (a, b) => (a.order || 0) - (b.order || 0);
+    if (!QS || !list.some(QS.isQ))
+      return list.sort(byOrder).map((it) => ({ it }));
+    const dated = (i) => QS.isQ(i) || QS.isM(i);
+    const top = list.filter((i) => !(QS.isM(i) && QS.parentOf(list, i)));
+    return [
+      ...top.filter((i) => !dated(i)).sort(byOrder),
+      ...top
+        .filter(dated)
+        .sort((a, b) => QS.ym(a) - QS.ym(b) || (QS.isQ(a) ? -1 : 1)),
+    ].map((it) =>
+      QS.isQ(it) ? { it, months: QS.monthsOf(list, it) } : { it },
+    );
+  }
+  /* otvorena grupa: kako ju je ostavila ova osoba, inače kvartal sa tekućim mesecom ili prvi
+     sledeći kvartal tog klijenta */
+  const PQ_KEY = "skeylo-os-pq";
+  let pqOpen = {};
+  try {
+    pqOpen = JSON.parse(localStorage.getItem(PQ_KEY) || "{}") || {};
+  } catch (e) {}
+  function pqIsOpen(q, items) {
+    if (q.id in pqOpen) return !!pqOpen[q.id];
+    const d = new Date(),
+      k = d.getFullYear() * 12 + d.getMonth();
+    const next = items
+      .filter((i) => QS.isQ(i) && QS.ym(i) + 2 >= k)
+      .sort((a, b) => QS.ym(a) - QS.ym(b))[0];
+    return !!next && next.id === q.id;
+  }
+  const PQ_CHEV = SV('<path d="m9 6 6 6-6 6"/>', 2.4);
   let firstPM = true;
   function renderPM() {
     if ($("#pm").hidden) return;
@@ -1425,18 +1481,28 @@
     root.innerHTML = S.clients
       .map((c, ci) => {
         const items = S.items.filter((i) => i.clientId === c.id);
-        const list = [
-          ...items
-            .filter((i) => i.type !== "platform")
-            .sort((a, b) => (a.order || 0) - (b.order || 0)),
-        ];
+        const list = items.filter(
+          (i) => i.type !== "platform" && i.type !== "quarter",
+        );
         const cur = currentMonthItem(items);
         const addLbl = c.kind === "internal" ? "Novi projekat" : "Novi mesec";
-        const rows = list
-          .map((it, i) => {
-            const fresh = S.fresh.has(it.id);
-            return `<button class="row${it === cur ? " current" : ""}${fresh ? " new" : ""}" data-item="${esc(it.id)}"${fresh ? "" : d(0.2 + ci * 0.1 + i * 0.05)}>${logo(c, "ri")}<span class="tt">${esc(it.title)}</span>${it === cur ? '<span class="dot"></span>' : ""}${IC.go}</button>`;
-          })
+        let n = 0;
+        const rowHTML = (it, cls = "") => {
+          const fresh = S.fresh.has(it.id);
+          return `<button class="row${cls}${it === cur ? " current" : ""}${fresh ? " new" : ""}" data-item="${esc(it.id)}"${fresh ? "" : d(0.2 + ci * 0.1 + n++ * 0.05)}>${logo(c, "ri")}<span class="tt">${esc(it.title)}</span>${it === cur ? '<span class="dot"></span>' : ""}${IC.go}</button>`;
+        };
+        /* kvartal: red koji vodi na pregled kvartala + strelica koja otvara njegove mesece */
+        const qHTML = ({ it: q, months }) => {
+          const open = pqIsOpen(q, items);
+          const fresh = S.fresh.has(q.id);
+          const hide = months.includes(cur) && !open;
+          /* kvartal bez meseci je običan red (nema šta da se otvori) */
+          if (!months.length)
+            return `<div class="pq${fresh ? " new" : ""}" data-pq="${esc(q.id)}"${fresh ? "" : d(0.2 + ci * 0.1 + n++ * 0.05)}><button class="row" data-item="${esc(q.id)}" style="animation:none">${logo(c, "ri")}<span class="tt">${esc(q.title)}</span>${IC.go}</button></div>`;
+          return `<div class="pq${open ? " open" : ""}${fresh ? " new" : ""}" data-pq="${esc(q.id)}"${fresh ? "" : d(0.2 + ci * 0.1 + n++ * 0.05)}><div class="pq-h"><button class="row pq-row${hide ? " current" : ""}" data-item="${esc(q.id)}" style="animation:none">${logo(c, "ri")}<span class="tt">${esc(q.title)}</span><span class="pq-n">${months.length}</span></button><button type="button" class="pq-tog" data-pqt="${esc(q.id)}" aria-expanded="${open}" aria-label="${open ? "Sakrij mesece" : "Prikaži mesece"}">${PQ_CHEV}</button></div><div class="pq-ms"><div class="pq-in">${months.map((m) => rowHTML(m, " pq-m")).join("")}</div></div></div>`;
+        };
+        const rows = pmEntries(items)
+          .map((e) => (e.months ? qHTML(e) : rowHTML(e.it)))
           .join("");
         return `<section class="col" style="--c:${esc(c.color || "#e1802c")};${anim ? `animation-delay:${adl(0.05 + ci * 0.1)}s` : "animation:none"}">
       <div class="col-h"><button class="cplat" data-plat="${esc(c.id)}" title="Client Platform">${logo(c, "lg-ic")}<h2>${esc(c.name)}</h2></button><span class="n">${list.length}</span><button class="plus" data-add="${esc(c.id)}" aria-label="${addLbl}">${IC.plus}</button></div>
@@ -1465,6 +1531,25 @@
       nav("cp-" + pl.dataset.plat);
       return;
     }
+    const tg = e.target.closest("[data-pqt]");
+    if (tg) {
+      const box = tg.closest(".pq"),
+        open = !box.classList.contains("open");
+      pqOpen[tg.dataset.pqt] = open;
+      try {
+        localStorage.setItem(PQ_KEY, JSON.stringify(pqOpen));
+      } catch (err) {}
+      box.classList.toggle("open", open);
+      tg.setAttribute("aria-expanded", open);
+      tg.setAttribute("aria-label", open ? "Sakrij mesece" : "Prikaži mesece");
+      box
+        .querySelector(".pq-row")
+        .classList.toggle(
+          "current",
+          !open && !!box.querySelector(".pq-m.current"),
+        );
+      return;
+    }
     const add = e.target.closest("[data-add]");
     if (add) {
       const c = S.clients.find((x) => x.id === add.dataset.add);
@@ -1480,7 +1565,7 @@
       const it = S.items.find((x) => x.id === t.dataset.item);
       if (!it) return;
       if (it.type === "platform") toast("Client Platform stiže uskoro");
-      else nav("m-" + it.id);
+      else nav((it.type === "quarter" ? "q-" : "m-") + it.id);
     }
   });
   $("#addClient").onclick = () => openSheet("client");
@@ -1525,6 +1610,8 @@
       m = d.getMonth() + 1;
     }
     const title = MONTHS[m - 1] + (cur && y !== cur.year ? " " + y : "");
+    /* mesec sam ulazi u svoj kvartal ako ga klijent ima (quarters.js) */
+    const q = QS && QS.quarterFor(items, c.id, y, m);
     create(
       "items",
       {
@@ -1533,6 +1620,7 @@
         title,
         year: y,
         month: m,
+        ...(q ? { parentId: q.id } : {}),
         order: Date.now(),
         createdBy: me ? me.id : null,
       },
@@ -1572,7 +1660,8 @@
     const anim = firstMH;
     firstMH = false;
     $("#mhId").style.setProperty("--c", c.color || "#e1802c");
-    $("#mhId").innerHTML = idHTML(it, c, c.name);
+    const pq = QS && QS.parentOf(S.items, it);
+    $("#mhId").innerHTML = idHTML(it, c, c.name + (pq ? " · " + pq.title : ""));
     if (!anim) $("#mhId .w>span").style.animation = "none";
     const scripts = S.scripts.filter((s) => s.monthId === it.id);
     const max = Math.max(
@@ -1603,6 +1692,274 @@
   </button>${creativesCard(it, c, anim, 0.18)}${reportCard(it, c, anim)}${financeCard(it, c, anim)}${generalCard(it, c, anim)}`;
     if (anim) countUp($("#mhTot"), scripts.length);
   }
+
+  /* ---------------- kvartal (quarters.js) ----------------
+     #q-{id}~{tab}: Plan (stranice sa spaceId = kvartal), Ciljevi (goals.periodId, goals.js),
+     Taskovi (tasks.projectId = kvartal) i Meseci (po mesecu: skripte po fazi i kreative).
+     Mesec ostaje operativni kontejner; kvartal ništa ne kopira, samo sabira. */
+  let firstQV = true,
+    qvTabAnim = false,
+    qvLast = "",
+    qvDoneOpen = false;
+  const QV_TABS = ["plan", "ciljevi", "taskovi", "meseci"];
+  const qPl = (n, a, b, c) =>
+    n % 10 === 1 && n % 100 !== 11
+      ? a
+      : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14)
+        ? b
+        : c;
+  const IC_FILM = SV(
+    '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 4v16M17 4v16M3 9h4M17 9h4M3 15h4M17 15h4"/>',
+  );
+  const IC_PAGE = SV(
+    '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/>',
+  );
+  function qvState(html) {
+    $("#qvId").innerHTML = "";
+    $("#qvAct").innerHTML = "";
+    $("#qvTabs").hidden = true;
+    $("#qvBody").innerHTML = html;
+    qvLast = "";
+  }
+  function renderQV() {
+    if ($("#qv").hidden) return;
+    const body = $("#qvBody");
+    if (!S.ready) return qvState('<div class="state">Učitavam…</div>');
+    const q = S.items.find((i) => i.id === view.id);
+    if (!q || q.type !== "quarter")
+      return qvState(
+        '<div class="state"><b>Ovaj kvartal ne postoji</b>Možda je obrisan.<button class="pill" data-go="projects">Nazad na projekte</button></div>',
+      );
+    const c = S.clients.find((x) => x.id === q.clientId) || {
+      id: "",
+      name: "",
+      color: "#e1802c",
+    };
+    applyTheme(c.id);
+    const tab = QV_TABS.includes(view.tab) ? view.tab : "plan";
+    const anim = firstQV,
+      animBody = anim || qvTabAnim;
+    firstQV = qvTabAnim = false;
+    const seg = $("#qvTabs");
+    seg.hidden = false;
+    seg.style.setProperty("--i", QV_TABS.indexOf(tab));
+    seg.querySelectorAll("[data-qt]").forEach((b) => {
+      const on = b.dataset.qt === tab;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-selected", on);
+    });
+    const n0 = QS.startOf(QS.nOf(q));
+    const head = idHTML(
+      q,
+      c,
+      `${c.name} · ${MONTHS[n0 - 1]} – ${MONTHS[n0 + 1]} ${q.year}`,
+    );
+    const hid = $("#qvId");
+    hid.style.setProperty("--c", c.color || "#e1802c");
+    if (anim || hid.dataset.q !== q.id || hid.dataset.h !== head) {
+      hid.innerHTML = head;
+      hid.dataset.q = q.id;
+      hid.dataset.h = head;
+      if (!anim) $("#qvId .w>span").style.animation = "none";
+    }
+    const act =
+      tab === "plan"
+        ? `<button class="pill solid" data-qnewpage>${IC.plus}Nova stranica</button>`
+        : tab === "ciljevi"
+          ? `<button class="pill solid" data-gnew>${IC.plus}Novi cilj</button>`
+          : "";
+    if ($("#qvAct").innerHTML !== act) $("#qvAct").innerHTML = act;
+    body.style.setProperty("--c", c.color || "#e1802c");
+
+    if (tab === "ciljevi") {
+      /* goals.js crta i osvežava (GL.refresh); ovde samo kad se tab ili kvartal promeni */
+      let el = $("#qvGoals");
+      if (!el || el.dataset.q !== q.id || animBody) {
+        body.innerHTML = `<div class="qv-goals" id="qvGoals" data-q="${esc(q.id)}"></div>`;
+        el = $("#qvGoals");
+        qvLast = "";
+        if (GL) GL.quarter(el, q, true);
+      }
+      return;
+    }
+    const st = (i) =>
+      animBody ? `animation-delay:${adl(0.06 + i * 0.05)}s` : "animation:none";
+    let html = "";
+    if (tab === "plan") {
+      const ps = S.notes
+        .filter((n) => n.spaceId === q.id && !n.parentId)
+        .sort(
+          (a, b) =>
+            (a.order || 0) - (b.order || 0) ||
+            (a.createdAt || 0) - (b.createdAt || 0),
+        );
+      html = ps.length
+        ? `<div class="qv-pages">${ps
+            .map((p, i) => {
+              const t = p.updatedAt || p.createdAt;
+              return `<button class="row qv-pg" data-go="g-${esc(p.id)}" style="${st(i)}"><span class="ri qv-pi">${p.icon ? esc(p.icon) : IC_PAGE}</span><span class="tt">${esc(p.title || "Bez naslova")}</span>${t ? `<span class="qv-d">${esc(fmtDay.format(new Date(t)))}</span>` : ""}${IC.go}</button>`;
+            })
+            .join("")}</div>`
+        : '<div class="state">Još nema stranica</div>';
+    } else if (tab === "taskovi") {
+      const ts = S.tasks.filter((t) => t.projectId === q.id);
+      const open = ts
+        .filter((t) => !t.done)
+        .sort((a, b) => (sortKey(a) < sortKey(b) ? -1 : 1));
+      const done = ts
+        .filter((t) => t.done)
+        .sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0));
+      html = `<div class="qv-tasks"><div class="pnotes">${open
+        .map((t, i) => pnHTML(t, "proj", i, animBody))
+        .join(
+          "",
+        )}<button type="button" class="pn pad" data-qpad>${SV('<path d="M12 5v14M5 12h14"/>', 2.4)}<span>Novi papirić</span></button></div>${
+        done.length
+          ? `<details class="pdone" data-qdone${qvDoneOpen ? " open" : ""}><summary>${SV('<path d="m9 18 6-6-6-6"/>', 2.4)}Završeno · ${done.length}</summary><div class="pnotes mini">${done.map(pnMini).join("")}</div></details>`
+          : ""
+      }</div>`;
+    } else {
+      const ms = QS.monthsOf(S.items, q);
+      const sum = (m) => {
+        const sc = S.scripts.filter((x) => x.monthId === m.id);
+        return {
+          n: sc.length,
+          by: STATUSES.map((s) => ({
+            s,
+            n: sc.filter((x) => (x.status || "write") === s.id).length,
+          })),
+          cr: S.creatives.filter((x) => x.monthId === m.id).length,
+        };
+      };
+      const card = (title, r, i, go) =>
+        `<${go ? `button type="button" data-go="m-${esc(go)}"` : "div"} class="qv-mo${go ? "" : " tot"}" style="${st(i)}"><span class="qv-mt">${esc(title)}</span><span class="qv-bar">${
+          r.n
+            ? r.by
+                .filter((x) => x.n)
+                .map((x) => `<i style="--s:${x.s.c};flex:${x.n}"></i>`)
+                .join("")
+            : '<i class="z"></i>'
+        }</span><span class="qv-nums"><span><b>${r.n}</b>${qPl(r.n, "skripta", "skripte", "skripti")}</span><span class="qv-cr">${IC_FILM}<b>${r.cr}</b>${qPl(r.cr, "kreativa", "kreative", "kreativa")}</span></span>${
+          r.n
+            ? `<span class="qv-st">${r.by
+                .filter((x) => x.n)
+                .map(
+                  (x) =>
+                    `<span style="--s:${x.s.c}"><i></i>${esc(x.s.name)} <b>${x.n}</b></span>`,
+                )
+                .join("")}</span>`
+            : ""
+        }${go ? IC.go : ""}</${go ? "button" : "div"}>`;
+      if (!ms.length) html = '<div class="state">Još nema meseci</div>';
+      else {
+        const rs = ms.map(sum);
+        const tot = {
+          n: rs.reduce((a, r) => a + r.n, 0),
+          cr: rs.reduce((a, r) => a + r.cr, 0),
+          by: STATUSES.map((s, k) => ({
+            s,
+            n: rs.reduce((a, r) => a + r.by[k].n, 0),
+          })),
+        };
+        html = `<div class="qv-ms">${card(q.title, tot, 0)}${ms
+          .map((m, i) => card(ymName(m.year, m.month), rs[i], i + 1, m.id))
+          .join("")}</div>`;
+      }
+    }
+    const key =
+      tab +
+      q.id +
+      html.replace(/animation-delay:[^;"]*;?|animation:none;?/g, "");
+    if (key === qvLast && !animBody) return;
+    qvLast = key;
+    body.innerHTML = html;
+  }
+  /* novi papirić iz kvartala: klijent kvartala, ti radiš, task je vezan za kvartal */
+  function openQuarterTask(q) {
+    if (!me) return;
+    E = {
+      id: null,
+      title: "",
+      who: new Set([me.id]),
+      client: q.clientId,
+      projectId: q.id,
+      kind: "none",
+      due: "",
+      sd: "",
+      st: "",
+      ed: "",
+      et: "",
+    };
+    openTaskSheet(null);
+    const ta = $("#etitle");
+    if (ta) ta.focus({ preventScroll: true });
+  }
+  async function newQuarterPage(q) {
+    const now = Date.now();
+    try {
+      const id = await api.add("notes", {
+        title: "",
+        icon: "",
+        md: "",
+        parentId: null,
+        spaceId: q.id,
+        privateTo: null,
+        order: now,
+        createdAt: now,
+        createdBy: me ? me.id : null,
+        updatedAt: now,
+        updatedBy: me ? me.id : null,
+      });
+      markFresh(id);
+      nav("g-" + id);
+    } catch (err) {
+      toast(errMsg(err));
+    }
+  }
+  $("#qvTabs").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-qt]");
+    if (!b || view.name !== "qv" || b.dataset.qt === view.tab) return;
+    view.tab = b.dataset.qt;
+    curHash = "q-" + view.id + "~" + view.tab;
+    history.replaceState(null, "", "#" + curHash);
+    qvTabAnim = true;
+    renderQV();
+  });
+  $("#qvAct").addEventListener("click", (e) => {
+    const q = S.items.find((i) => i.id === view.id);
+    if (q && e.target.closest("[data-qnewpage]")) newQuarterPage(q);
+  });
+  $("#qvBody").addEventListener("click", (e) => {
+    const ck = e.target.closest("[data-tck]");
+    if (ck) {
+      e.stopPropagation();
+      toggleTask(ck.dataset.tck, ck);
+      return;
+    }
+    const q = S.items.find((i) => i.id === view.id);
+    if (q && e.target.closest("[data-qpad]")) {
+      openQuarterTask(q);
+      return;
+    }
+    const t = e.target.closest(".pn[data-task]");
+    if (t) openTaskDetail(t.dataset.task);
+  });
+  $("#qvBody").addEventListener("keydown", (e) => {
+    if (
+      (e.key === "Enter" || e.key === " ") &&
+      e.target.matches(".pn[data-task]")
+    ) {
+      e.preventDefault();
+      openTaskDetail(e.target.dataset.task);
+    }
+  });
+  $("#qvBody").addEventListener(
+    "toggle",
+    (e) => {
+      if (e.target.matches("[data-qdone]")) qvDoneOpen = e.target.open;
+    },
+    true,
+  );
 
   const IC_REPORT = SV('<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>');
   const IC_PLAY =
@@ -2613,7 +2970,9 @@
       });
     $("#genH").hidden = !!view.id;
     $("#genId").hidden = !view.id;
-    $("#genBack").dataset.go = view.id ? "m-" + view.id : "";
+    $("#genBack").dataset.go = view.id
+      ? (it && it.type === "quarter" ? "q-" : "m-") + view.id
+      : "";
     $("#genBackLbl").textContent = view.id
       ? it
         ? it.title
@@ -3530,6 +3889,7 @@
         () => {
           tBusy = false;
           renderTASKS();
+          renderQV();
           updateDashTasks();
         },
         done && card ? 900 : 0,
@@ -3716,10 +4076,11 @@
     const id = E.id;
     if (!id) {
       const now = Date.now();
+      const pj = E.projectId && S.items.find((i) => i.id === E.projectId);
       Object.assign(data, {
         title: data.title.replace(/\s+/g, " "),
         clientId: E.client,
-        projectId: "",
+        projectId: pj && pj.clientId === E.client ? pj.id : "",
         done: false,
         doneAt: null,
         createdBy: me.id,
@@ -11145,6 +11506,7 @@
       burst: (el, c) => miniBurst(el, c),
       me: () => me,
     });
+  if (GL && GL.wire) GL.wire($("#qvBody")); // ciljevi kvartala (tab Ciljevi)
   /* ---------------- Kalendar (kalendar.js) ---------------- */
   if (window.SKKal)
     KL = window.SKKal({

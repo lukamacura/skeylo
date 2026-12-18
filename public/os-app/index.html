@@ -203,6 +203,17 @@
   <div class="mods" id="mods"></div>
 </div>
 
+<!-- KVARTAL: plan, ciljevi, taskovi, meseci (meseci ostaju operativni) -->
+<div id="qv" class="screen wrap" hidden>
+  <header class="top">
+    <button class="pill" data-go="projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M11 18l-6-6 6-6"/></svg>Projekti</button>
+    <button class="me" data-logout title="Promeni osobu"><img class="meImg" alt=""><span class="meName"></span></button>
+  </header>
+  <div class="phead"><div class="cm-id" id="qvId"></div><div class="qv-act" id="qvAct"></div></div>
+  <div class="tseg qv-seg" id="qvTabs" role="tablist" aria-label="Kvartal"><span class="knob"></span><button type="button" role="tab" data-qt="plan">Plan</button><button type="button" role="tab" data-qt="ciljevi">Ciljevi</button><button type="button" role="tab" data-qt="taskovi">Taskovi</button><button type="button" role="tab" data-qt="meseci">Meseci</button></div>
+  <div id="qvBody"></div>
+</div>
+
 <!-- ORGANISATION COCKPIT -->
 <div id="cockpit" class="screen wrap" hidden>
   <header class="top">
@@ -681,6 +692,7 @@
 <script src="/os-app/fakture-doc.js"></script>
 <script src="/os-app/fakture.js"></script>
 <script src="/os-app/finance.js"></script>
+<script src="/os-app/quarters.js"></script>
 <script src="/os-app/goals.js"></script>
 <script src="/os-app/calcore.js"></script>
 <script src="/os-app/kalendar.js"></script>

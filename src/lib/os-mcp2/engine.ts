@@ -3,7 +3,7 @@
 import { OS_SCHEMA } from "@/lib/os-schema";
 import { mdToHtml, sig } from "@/lib/os-mcp/markdown";
 import { newId, type Data, type Doc, type Op } from "@/lib/os-mcp/os";
-import { invalidate, type Ctx } from "./ctx";
+import { flat, invalidate, type Ctx } from "./ctx";
 import {
   ENTITY,
   fieldDb,
@@ -14,6 +14,7 @@ import {
   type Entity,
   type Field,
   type Pre,
+  type QSet,
   type WCtx,
 } from "./registry";
 import {
@@ -178,6 +179,28 @@ export async function buildWhere(
   return out;
 }
 
+/* period polja: kvartal samo gde se traži (cilj), a skripte, kreative, izveštaji i
+   finansije su u mesecima: kvartal tu vraća uputstvo umesto praznog rezultata */
+function checkPeriodKind(
+  E: Entity,
+  f: Field,
+  p: Doc | undefined,
+  x: Ctx,
+  write = false,
+) {
+  if (!p) return;
+  const isQ = p.d.type === "quarter";
+  const lbl = x.periodLabel(p);
+  if (f.pt === "quarter" && !isQ)
+    bad(`${E.name}.${f.k} must be a quarter; '${lbl}' is a ${str(p.d.type)}.`);
+  if (f.pt !== "quarter" && isQ)
+    bad(
+      write
+        ? `${E.name} goes into a month, not a quarter ('${lbl}').`
+        : `'${lbl}' is a quarter; ${E.name} records are in months. Use where {quarter: "${lbl}"}.`,
+    );
+}
+
 async function predicate(
   E: Entity,
   f: Field,
@@ -189,7 +212,15 @@ async function predicate(
   const raw = (d: Doc) => d.d[db];
   if (
     f.get &&
-    !["client", "period", "person", "persons", "models", "ref"].includes(f.t)
+    ![
+      "client",
+      "period",
+      "person",
+      "persons",
+      "models",
+      "ref",
+      "quarter",
+    ].includes(f.t)
   ) {
     // izvedeno polje: poređenje sa prikazanom vrednošću
     if (f.t === "date" || f.t === "datetime")
@@ -240,10 +271,29 @@ async function predicate(
           bad(`period '${s}': add client to the filter, or use the period id.`);
         ids.push(p!.id);
       }
+      for (const id of ids) checkPeriodKind(E, f, await x.periodById(id), x);
       out.pre.periodIds = ids;
       if (ids.length === 1 && !isRange(v) && !Array.isArray(v))
         out.periodTop = x.periodLabel(await x.periodById(ids[0]));
       return (d) => ids.includes(str(d.d[db]));
+    }
+    case "quarter": {
+      const qs: Doc[] = [];
+      for (const a of list(v))
+        qs.push(...(await x.quarters(out.pre.clientIds, a)));
+      const q: QSet = {
+        ids: new Set(qs.map((p) => p.id)),
+        months: new Set(),
+        qs: qs.map(flat),
+      };
+      for (const p of qs)
+        for (const m of await x.monthsOf(p)) q.months.add(m.id);
+      if (E.scope === "period" && db === "monthId")
+        out.pre.periodIds = out.pre.periodIds
+          ? out.pre.periodIds.filter((id) => q.months.has(id))
+          : [...q.months];
+      const qm = f.qm || ((dd: Data) => q.months.has(str(dd[db])));
+      return (d) => qm(d.d, q);
     }
     case "person": {
       const s = await Promise.all(list(v).map((a) => x.person(a)));
@@ -258,7 +308,16 @@ async function predicate(
       return (d) => arr<string>(raw(d)).some((p) => s.includes(p));
     }
     case "ref": {
-      const s = await Promise.all(list(v).map((a) => refId(x, f.ref!, a)));
+      // period po imenu ("Kvartal 1 2027", "2027-01") u okviru klijenta iz filtera
+      const cid =
+        f.ref === "period" && out.pre.clientIds?.length === 1
+          ? out.pre.clientIds[0]
+          : "";
+      const s = await Promise.all(
+        list(v).map(async (a) =>
+          cid ? (await x.period(cid, a)).id : refId(x, f.ref!, a),
+        ),
+      );
       return (d) => s.includes(str(raw(d)));
     }
     case "enum": {
@@ -752,7 +811,9 @@ export async function buildData(
   }
   const pf = field(E, "period");
   if (pf && pf.t === "period") {
-    if ("period" in input) {
+    if ("period" in input && pf.pt === "quarter" && !str(input.period).trim()) {
+      w.data[pf.db || "monthId"] = null; // cilj bez kvartala
+    } else if ("period" in input) {
       const pv = input.period;
       if (!w.clientId) {
         const s = str(pv);
@@ -767,6 +828,7 @@ export async function buildData(
         if (cf) w.data[cf.db || "clientId"] = w.clientId;
       }
       const p = await x.period(w.clientId, pv);
+      checkPeriodKind(E, pf, p, x, true);
       w.periodId = p.id;
       w.data[pf.db || "monthId"] = p.id;
     } else if (create && E.scope === "period" && w.clientId) {

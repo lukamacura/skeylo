@@ -7,7 +7,9 @@
    na početku naslova (može da se promeni). Bez broja cilj je da/ne (target 1).
    Dashboard (#gdash): prva tri aktivna cilja po redosledu (+ ostvareni u poslednjih 7 dana),
    klik vodi na #goals. #goals: veliki papirići sa +1 / −, izmena na samom papiru, ostvareni
-   ciljevi na polici ispod. Ostvaren cilj ostaje na mestu sa pečatom dok se ne izađe sa ekrana. */
+   ciljevi na polici ispod. Ostvaren cilj ostaje na mestu sa pečatom dok se ne izađe sa ekrana.
+   Cilj sa clientId + periodId je cilj kvartala klijenta: ne ide na dashboard ni na #goals, nego
+   u tab Ciljevi kvartalnog pregleda (app.js, GL.quarter). */
 window.SKGoals = function (X) {
   "use strict";
   const { S, api, esc, SV, toast, errMsg, nav, markFresh, burst, shake, nf } =
@@ -41,21 +43,25 @@ window.SKGoals = function (X) {
     holdT = 0;
   let lastDash = "";
 
-  const list = () => S.goals || [];
+  /* opseg: timski ciljevi (#goals, dashboard) ili ciljevi jednog kvartala (GL.quarter) */
+  const TEAM = {
+    root: () => $("#goalsBody"),
+    shown: () => !$("#goals").hidden,
+    ok: (g) => !g.clientId,
+    base: null,
+  };
+  let SC = TEAM;
+  const all = () => S.goals || [];
+  const list = () => all().filter(SC.ok);
   const tgt = (g) => Math.max(1, Math.round(+g.target || 1));
   const cur = (g) => Math.max(0, Math.round(+g.current || 0));
   const pct = (g) => Math.min(1, cur(g) / tgt(g));
   const won = (g) => cur(g) >= tgt(g);
   const byOrder = (a, b) =>
     (a.order || 0) - (b.order || 0) || (a.createdAt || 0) - (b.createdAt || 0);
-  const active = () =>
-    list()
-      .filter((g) => !won(g))
-      .sort(byOrder);
-  const achieved = () =>
-    list()
-      .filter(won)
-      .sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0));
+  const active = (L = list()) => L.filter((g) => !won(g)).sort(byOrder);
+  const achieved = (L = list()) =>
+    L.filter(won).sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0));
   function hashN(s) {
     let h = 2166136261;
     for (const ch of String(s)) {
@@ -118,15 +124,16 @@ window.SKGoals = function (X) {
   function dash() {
     const el = $("#gdash");
     if (!el || !me()) return;
-    if (!S.ready && !list().length) {
+    const L = all().filter(TEAM.ok);
+    if (!S.ready && !L.length) {
       el.hidden = true;
       return;
     }
     const now = Date.now();
-    const act = active();
+    const act = active(L);
     const shown = [
       ...act,
-      ...achieved().filter((g) => g.doneAt && now - g.doneAt < WEEK),
+      ...achieved(L).filter((g) => g.doneAt && now - g.doneAt < WEEK),
     ].slice(0, 3);
     const anim = dashAnim && !$("#dash").hidden;
     const more = act.length > 3 ? ` · još ${act.length - 3}` : "";
@@ -187,21 +194,42 @@ window.SKGoals = function (X) {
   }
   let firstGoals = true;
   function render(fresh) {
-    const root = $("#goalsBody");
-    if (!root || $("#goals").hidden) return;
+    SC = TEAM;
+    draw(fresh);
+  }
+  /* ciljevi kvartala q ({id, clientId}) u elementu el (tab Ciljevi kvartalnog pregleda) */
+  function quarter(el, q, fresh) {
+    if (SC.q !== q.id || SC.el !== el) {
+      editId = null;
+      draft = null;
+    }
+    SC = {
+      q: q.id,
+      el,
+      root: () => el,
+      shown: () => el.isConnected && !el.closest("[hidden]"),
+      ok: (g) => g.periodId === q.id,
+      base: { clientId: q.clientId, periodId: q.id },
+    };
+    draw(fresh);
+  }
+  function draw(fresh) {
+    const root = SC.root();
+    if (!root || !SC.shown()) return;
     if (fresh) {
       keep.clear();
       firstGoals = true;
     }
     if (performance.now() < holdUntil) {
       clearTimeout(holdT);
-      holdT = setTimeout(() => render(), holdUntil - performance.now() + 20);
+      holdT = setTimeout(() => draw(), holdUntil - performance.now() + 20);
       return;
     }
     if (!S.ready && !list().length) {
       root.innerHTML = '<div class="state">Učitavam ciljeve…</div>';
       return;
     }
+    const team = SC === TEAM;
     const anim = firstGoals;
     firstGoals = false;
     const act = list()
@@ -226,7 +254,9 @@ window.SKGoals = function (X) {
     root.innerHTML =
       (cards
         ? `<div class="ggrid">${cards}</div>`
-        : `<div class="state">Još nema ciljeva. Zakači prvi preko „Novi cilj“.</div>`) +
+        : team
+          ? `<div class="state">Još nema ciljeva. Zakači prvi preko „Novi cilj“.</div>`
+          : `<div class="state">Još nema ciljeva za ovaj kvartal.</div>`) +
       (ach.length
         ? `<h3 class="gach-h">${I.trophy}Ostvareno · ${ach.length}</h3><div class="ggrid ach">${ach.map(achHTML).join("")}</div>`
         : "");
@@ -248,8 +278,8 @@ window.SKGoals = function (X) {
           nTouched: true,
         }
       : { t: "", n: "", c: "0", d: "", nTouched: false };
-    render();
-    const f = $("#goalsBody .gform");
+    draw();
+    const f = SC.root() && SC.root().querySelector(".gform");
     if (f) {
       const t = f.querySelector('[name="t"]');
       t.focus();
@@ -263,7 +293,7 @@ window.SKGoals = function (X) {
   function closeForm() {
     editId = null;
     draft = null;
-    render();
+    draw();
   }
   async function save(form) {
     const id = form.dataset.gform;
@@ -287,13 +317,14 @@ window.SKGoals = function (X) {
         doneAt: null,
         createdAt: now,
         createdBy: by,
+        ...(SC.base || {}),
       };
       editId = null;
       draft = null;
       try {
         const nid = await api.add("goals", data);
         markFresh(nid);
-        render();
+        draw();
         dash();
         toast("Cilj zakačen");
       } catch (err) {
@@ -317,7 +348,7 @@ window.SKGoals = function (X) {
     draft = null;
     try {
       await api.upd("goals", id, patch);
-      render();
+      draw();
       dash();
     } catch (err) {
       toast(errMsg(err));
@@ -352,13 +383,15 @@ window.SKGoals = function (X) {
         toast(
           `Dodato ${nf.format(d)} · ${nf.format(c)}/${nf.format(n)}`,
           () => {
-            const c2 = $(`#goalsBody .gcard[data-gid="${CSS.escape(id)}"]`);
+            const r2 = SC.root();
+            const c2 =
+              r2 && r2.querySelector(`.gcard[data-gid="${CSS.escape(id)}"]`);
             if (c2) step(c2, -d);
             else
               api
                 .upd("goals", id, { current: Math.max(0, c - d), doneAt: null })
                 .then(
-                  () => (render(), dash()),
+                  () => (draw(), dash()),
                   (err) => toast(errMsg(err)),
                 );
           },
@@ -366,7 +399,7 @@ window.SKGoals = function (X) {
     } catch (err) {
       holdUntil = 0;
       toast(errMsg(err));
-      render();
+      draw();
     }
   }
   function addAmount(card) {
@@ -430,12 +463,12 @@ window.SKGoals = function (X) {
     draft = null;
     try {
       await api.del("goals", id);
-      render();
+      draw();
       dash();
       toast("Cilj obrisan", async () => {
         try {
           await api.set("goals", id, data);
-          render();
+          draw();
           dash();
         } catch (err) {
           toast(errMsg(err));
@@ -451,9 +484,11 @@ window.SKGoals = function (X) {
     draft = null;
     try {
       await api.upd("goals", id, { order: min - 1 });
-      render();
+      draw();
       dash();
-      toast("Cilj je sada prvi na dashboardu");
+      toast(
+        SC === TEAM ? "Cilj je sada prvi na dashboardu" : "Cilj je sada prvi",
+      );
     } catch (err) {
       toast(errMsg(err));
     }
@@ -463,7 +498,8 @@ window.SKGoals = function (X) {
   document.addEventListener("click", (e) => {
     const nw = e.target.closest("[data-gnew]");
     if (nw) {
-      if ($("#goals").hidden) {
+      if (SC !== TEAM && SC.shown()) openForm("new");
+      else if ($("#goals").hidden) {
         editId = "new";
         draft = { t: "", n: "", c: "0", d: "", nTouched: false };
         nav("goals");
@@ -474,8 +510,8 @@ window.SKGoals = function (X) {
       } else openForm("new");
     }
   });
-  const body = $("#goalsBody");
-  if (body) {
+  /* isti događaji za #goalsBody i za telo kvartalnog pregleda (GL.wire) */
+  function wire(body) {
     body.addEventListener("click", (e) => {
       const st = e.target.closest("[data-gstep]");
       if (st) {
@@ -537,26 +573,30 @@ window.SKGoals = function (X) {
       else if (k === "d") draft.d = e.target.value;
     });
     body.addEventListener("submit", (e) => {
+      if (!e.target.closest(".gform")) return;
       e.preventDefault();
       save(e.target);
     });
   }
+  if ($("#goalsBody")) wire($("#goalsBody"));
 
   return {
     dash,
     render,
+    quarter,
+    wire,
     /* poziva app.js iz refresh(): crta samo ono što se vidi */
     refresh() {
       if (!$("#dash").hidden) dash();
       if (
-        !$("#goals").hidden &&
+        SC.shown() &&
         !(
           document.activeElement &&
           document.activeElement.closest &&
           document.activeElement.closest(".gform")
         )
       )
-        render();
+        draw();
     },
   };
 };

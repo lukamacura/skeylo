@@ -3,7 +3,11 @@
 // (po osobi) i brišu posle upisa u te kolekcije.
 import { OS_COLS, OS_SCHEMA } from "@/lib/os-schema";
 import { docs, type Data, type Doc, type Me } from "@/lib/os-mcp/os";
+import Q from "../../../public/os-app/quarters.js";
 import { arr, bad, fold, MONTHS, num, str, today } from "./util";
+
+/* period kao ravan objekat za quarters.js */
+export const flat = (p: Doc) => ({ ...p.d, id: p.id }) as Data & { id: string };
 
 type Person = { slug: string; name: string; role: string };
 
@@ -168,7 +172,24 @@ export class Ctx {
         `This client has no current month. Periods: ${this.list(ps)}.`,
       );
     }
-    if ((m = /^(\d{4})-(\d{1,2})$/.exec(f)))
+    const qp = Q.parse(a);
+    if (qp) {
+      hits = ps.filter(
+        (p) =>
+          p.d.type === "quarter" &&
+          Q.nOf(p.d) === qp.q &&
+          (!qp.year || num(p.d.year) === qp.year),
+      );
+      if (hits.length > 1 && !qp.year) {
+        // bez godine: kvartal najbliži današnjem danu
+        const t = today();
+        const now = +t.slice(0, 4) * 12 + +t.slice(5, 7) - 1;
+        const d = (p: Doc) => Math.abs(Q.ym(p.d) + 1 - now);
+        const best = Math.min(...hits.map(d));
+        const near = hits.filter((p) => d(p) === best);
+        if (near.length === 1) hits = near;
+      }
+    } else if ((m = /^(\d{4})-(\d{1,2})$/.exec(f)))
       hits = ps.filter(
         (p) =>
           p.d.type === "month" &&
@@ -221,6 +242,84 @@ export class Ctx {
   }
   private list(ps: Doc[]) {
     return ps.map((p) => this.periodLabel(p)).join(", ") || "none";
+  }
+
+  /* ---------------- kvartal ---------------- */
+  /* važeći kvartal meseca (public/os-app/quarters.js), ili null */
+  async parentQuarter(p: Doc | undefined | null): Promise<Doc | null> {
+    if (!p || !p.d.parentId) return null;
+    const q = await this.periodById(p.d.parentId);
+    return q && Q.parentOf([flat(q)], flat(p)) ? q : null;
+  }
+  /* kvartal klijenta za mesec (year, month), ili null */
+  async quarterFor(
+    clientId: string,
+    year: unknown,
+    month: unknown,
+  ): Promise<Doc | null> {
+    const ps = await this.periodsOf(clientId);
+    const q = Q.quarterFor(ps.map(flat), clientId, num(year), num(month));
+    return q ? ps.find((p) => p.id === q.id) || null : null;
+  }
+  async monthsOf(q: Doc): Promise<Doc[]> {
+    const ps = await this.periodsOf(str(q.d.clientId));
+    const ids = new Set(
+      Q.monthsOf(ps.map(flat), flat(q)).map((m: { id: string }) => m.id),
+    );
+    return ps.filter((p) => ids.has(p.id));
+  }
+  /* kvartali iz imena: sa klijentom kroz period(), bez njega po id-ju ili nazivu svih klijenata */
+  async quarters(
+    clientIds: string[] | undefined,
+    arg: unknown,
+  ): Promise<Doc[]> {
+    const a = str(arg) || String(arg ?? "");
+    const notQ = (p: Doc) =>
+      bad(
+        `'${this.periodLabel(p)}' is a ${str(p.d.type)}, not a quarter.`,
+      ) as never;
+    if (clientIds?.length) {
+      const out: Doc[] = [];
+      for (const c of clientIds) {
+        const p = await this.period(c, a);
+        if (p.d.type !== "quarter") notQ(p);
+        out.push(p);
+      }
+      return out;
+    }
+    const all = (await this.periods()).filter((p) => p.d.type === "quarter");
+    const f = fold(a);
+    const qp = Q.parse(a);
+    let hits = all.filter(
+      (p) => p.id === a || (a.length >= 4 && p.id.startsWith(a)),
+    );
+    if (!hits.length) hits = all.filter((p) => fold(this.periodLabel(p)) === f);
+    if (!hits.length && qp)
+      hits = all.filter(
+        (p) => Q.nOf(p.d) === qp.q && (!qp.year || num(p.d.year) === qp.year),
+      );
+    if (hits.length === 1) return hits;
+    if (!hits.length) {
+      const other = (await this.periods()).find(
+        (p) => p.id === a || fold(this.periodLabel(p)) === f,
+      );
+      if (other) notQ(other);
+      return bad(
+        `Quarter '${a}' not found. Quarters: ${
+          all
+            .map((p) => `${this.periodLabel(p)} (${str(p.d.clientId)})`)
+            .join(", ") || "none"
+        }.`,
+      );
+    }
+    const cs = new Set(hits.map((p) => str(p.d.clientId)));
+    if (cs.size > 1)
+      return bad(
+        `Quarter '${a}' exists for ${cs.size} clients; add client to the filter.`,
+      );
+    return bad(
+      `Quarter '${a}' matches ${hits.length}: ${hits.map((p) => this.periodLabel(p)).join(", ")}.`,
+    );
   }
 
   /* ---------------- faza, format, osoba, modeli ---------------- */

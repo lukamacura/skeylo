@@ -1206,8 +1206,10 @@ $$("#dash .card").forEach((c) =>
    komentari na skripte, a tim ih vidi u OS-u (Content Manager).
 
    Šema baze (ista u OS-u i ovde, ne menjati imena polja):
-     items/{id}     {clientId, type:"cycle"|"month"|"platform"|"project", title, year?, month?, order}
-                    ovde se prikazuju samo "cycle" i "month" (Ciklus 1/2/3/4, Oktobar…)
+     items/{id}     {clientId, type:"cycle"|"month"|"quarter"|"platform"|"project", title, year?, month?,
+                    parentId? (mesec → kvartal), order}
+                    ovde se prikazuju samo "cycle" i "month" (Ciklus 1/2/3/4, Oktobar…); kvartal je
+                    samo naslov grupe svojih meseci u listi perioda (stranice kvartala klijent ne vidi)
      reports/{id}   {clientId, monthId, title, loom, chunks, size, createdAt, order, createdBy}
      reportChunks/{reportId}_{i}  {reportId, clientId, i, data}  (pisani izveštaj, delovi od 80.000 znakova)
      scripts/{id}   {clientId, monthId, title, status, format, modelNames[], location, props, body, order, …}
@@ -2506,6 +2508,7 @@ p{line-height:1.65;margin:0}
     crErr: null,
     ccErr: null,
     periods: [],
+    quarters: new Map(),
     P: new Map(),
     R: new Map(),
     S: new Map(),
@@ -2636,6 +2639,12 @@ p{line-height:1.65;margin:0}
           i && i.clientId === cid && (i.type === "cycle" || i.type === "month"),
       )
       .sort((a, b) => (a.order || 0) - (b.order || 0));
+    /* kvartali (od 2027): samo naziv, kao naslov grupe meseci */
+    const quarters = new Map(
+      (RAW.items || [])
+        .filter((i) => i && i.clientId === cid && i.type === "quarter")
+        .map((q) => [q.id, q]),
+    );
     const P = new Map(),
       R = new Map(),
       S = new Map(),
@@ -2810,6 +2819,7 @@ p{line-height:1.65;margin:0}
       orgErr: ERR.schedules || null,
       oKnown: orgOk ? oKnown : ST.oKnown,
       periods,
+      quarters,
       P,
       R,
       S,
@@ -3752,7 +3762,28 @@ p{line-height:1.65;margin:0}
     const others = (gn ? ST.gnPeriods : ST.periods)
       .filter((p) => p !== L)
       .reverse();
-    rmain.innerHTML = `<section class="v-periods">${head}${heroHTML(PM.get(L.id), mode)}${others.length ? `<div class="arch${en ? " enter" : ""}" style="--n:${others.length}"><div class="arail"><i class="rail" aria-hidden="true"></i><i class="beam" aria-hidden="true"></i><ol class="alist" aria-label="Ostali periodi">${others.map((it, i) => rowHTML(PM.get(it.id), i, sec)).join("")}</ol></div></div>` : ""}</section>`;
+    /* meseci istog kvartala stoje zajedno, ispod naziva kvartala */
+    const qOf = (it) =>
+      (it.type === "month" && it.parentId && ST.quarters.get(it.parentId)) ||
+      null;
+    const groups = new Map();
+    for (const it of others) {
+      const q = qOf(it);
+      const k = q ? "q:" + q.id : "p:" + it.id;
+      if (!groups.has(k)) groups.set(k, { q, list: [] });
+      groups.get(k).list.push(it);
+    }
+    let n = 0;
+    const list = [...groups.values()]
+      .map(
+        (g) =>
+          (g.q
+            ? `<li class="aqh" style="--i:${n++}"><span>${esc(g.q.title || "Kvartal")}</span></li>`
+            : "") +
+          g.list.map((it) => rowHTML(PM.get(it.id), n++, sec)).join(""),
+      )
+      .join("");
+    rmain.innerHTML = `<section class="v-periods">${head}${heroHTML(PM.get(L.id), mode)}${others.length ? `<div class="arch${en ? " enter" : ""}" style="--n:${n}"><div class="arail"><i class="rail" aria-hidden="true"></i><i class="beam" aria-hidden="true"></i><ol class="alist" aria-label="Ostali periodi">${list}</ol></div></div>` : ""}</section>`;
     after(mode);
   }
   function heroHTML(P, mode) {
@@ -3762,7 +3793,11 @@ p{line-height:1.65;margin:0}
     return `<button class="card phero${en ? " rv" : " still"}" type="button" data-pid="${esc(it.id)}">
       <i class="halo2" aria-hidden="true"></i><i class="halo2 b" aria-hidden="true"></i>
       ${num ? `<span class="ph-num" aria-hidden="true">${esc(num)}</span>` : ""}<i class="pscan" aria-hidden="true"></i>
-      <span class="ph-top rin" style="--d:.55s"><span class="chip"><i aria-hidden="true"></i>${it.type === "month" ? "Aktuelni mesec" : "Aktuelni ciklus"}</span></span>
+      <span class="ph-top rin" style="--d:.55s"><span class="chip"><i aria-hidden="true"></i>${it.type === "month" ? "Aktuelni mesec" : "Aktuelni ciklus"}${(() => {
+        const q =
+          it.type === "month" && it.parentId && ST.quarters.get(it.parentId);
+        return q ? ` · ${esc(q.title || "")}` : "";
+      })()}</span></span>
       <span class="ph-name rin" style="--d:.7s">${nameHTML(it)}</span>
       <span class="go" aria-hidden="true">${I_ARR}</span>
     </button>`;

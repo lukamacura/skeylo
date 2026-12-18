@@ -23,7 +23,8 @@ class PgErr extends Error {
   }
 }
 
-export function createDb() {
+/* opt.cols: kolekcije u koje mcp_write2 sme da piše; opt.seed(S, D): dodatni zapisi (tests/kvartali) */
+export function createDb(opt = {}) {
   let V = 1000;
   let docs = new Map();
   const K = (c, i) => c + "/" + i;
@@ -158,7 +159,7 @@ export function createDb() {
         const tok = "u" + Math.random().toString(36).slice(2, 12);
         try {
           for (const o of p.p_ops) {
-            if (!["tasks", "cal", "days", "entities", "dayItems"].includes(o.col)) throw new PgErr("42501", "not_granted");
+            if (!(opt.cols || ["tasks", "cal", "days", "entities", "dayItems"]).includes(o.col)) throw new PgErr("42501", "not_granted");
             const cur = docs.get(K(o.col, o.id));
             if (typeof o.expect_v === "number" && (!cur || cur.v !== o.expect_v)) throw new PgErr("P0001", `conflict:${o.col}/${o.id}`);
             let nv = null;
@@ -236,6 +237,7 @@ export function createDb() {
     cal("p5", { owner: "filip", title: "Odmor", allDay: true, date: D(9), endDate: D(12), visibility: "team" });
     cal("p6", { owner: "luka", title: "Fakultet", start: `${D(0)}T08:00`, end: `${D(0)}T12:00`, rrule: "FREQ=WEEKLY;BYDAY=MO,WE,FR" });
     cal("p7", { owner: "mihajlo", title: "Možda kod roditelja", showAs: "tentative", start: `${D(8)}T16:00`, end: `${D(8)}T21:00` });
+    if (opt.seed) opt.seed(S, D);
     for (const d of shootDates()) sync(d, null, "shoot");
   }
   seed();
@@ -259,7 +261,7 @@ export function createDb() {
 
 const txt = (x) => (x == null ? null : typeof x === "object" ? JSON.stringify(x) : String(x));
 const val = (d, k) =>
-  k === "col" || k === "id" || k === "v" ? d[k] : k.startsWith("data->>") ? txt(d.data[k.slice(7)]) : k.startsWith("data->") ? (d.data[k.slice(6)] ?? null) : d[k];
+  k === "client_id" ? (d.data.clientId || null) : k === "col" || k === "id" || k === "v" ? d[k] : k.startsWith("data->>") ? txt(d.data[k.slice(7)]) : k.startsWith("data->") ? (d.data[k.slice(6)] ?? null) : d[k];
 const cmp = (a, b) => (typeof a === "number" && typeof b === "number" ? a - b : String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0);
 const like = (p) => new RegExp("^" + String(p).replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/%/g, ".*").replace(/_/g, ".") + "$");
 

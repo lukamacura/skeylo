@@ -14695,3 +14695,256 @@ html.ed-print #edBody > .nb.ed-shot .tb-c {
     display: none;
   }
 }
+
+/* ---------------- kvartali (quarters.js) ----------------
+   Projekti: kvartal je red sa strelicom koja otvara njegove mesece (.pq).
+   #qv: kvartalni pregled sa tabovima Plan, Ciljevi, Taskovi, Meseci. */
+.pq {
+  position: relative;
+  animation: rowIn 0.55s var(--ease) backwards;
+}
+.pq.new {
+  animation: rowPop 0.8s var(--spring) backwards;
+}
+.pq-h {
+  position: relative;
+}
+.pq-row {
+  padding-right: 60px;
+}
+.pq-n {
+  flex: none;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--c);
+  background: color-mix(in srgb, var(--c) 14%, transparent);
+}
+.pq-tog {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  width: 42px;
+  height: 42px;
+  margin-top: -21px;
+  border-radius: 13px;
+  display: grid;
+  place-items: center;
+  color: var(--c);
+  transition: background 0.2s;
+}
+.pq-tog svg {
+  width: 20px;
+  height: 20px;
+  transition: transform 0.35s var(--ease);
+}
+.pq-tog:hover {
+  background: color-mix(in srgb, var(--c) 16%, transparent);
+}
+.pq.open .pq-tog svg {
+  transform: rotate(90deg);
+}
+.pq-ms {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.35s var(--ease);
+}
+.pq.open .pq-ms {
+  grid-template-rows: 1fr;
+}
+.pq-in {
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+  display: grid;
+  padding-left: 22px;
+}
+.pq-in::before {
+  content: "";
+  position: absolute;
+  left: 10px;
+  top: 8px;
+  bottom: 26px;
+  width: 2px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--c) 30%, transparent);
+}
+.pq-in > .row {
+  margin-top: 8px;
+  min-height: 54px;
+}
+.pq:not(.open) .pq-in > .row {
+  visibility: hidden;
+  transition: visibility 0s 0.35s;
+}
+
+/* kvartalni pregled */
+.qv-act {
+  display: flex;
+  gap: 10px;
+}
+.qv-seg {
+  --i: 0;
+  grid-template-columns: repeat(4, 1fr);
+  margin-bottom: clamp(22px, 3vw, 34px);
+}
+.qv-seg .knob {
+  width: calc(25% - 2.5px);
+  transform: translateX(calc(var(--i) * 100%));
+}
+.qv-seg button.on {
+  color: var(--on-accent);
+}
+#qvBody {
+  --c: var(--orange);
+  min-height: 40vh;
+}
+.qv-pages,
+.qv-ms {
+  display: grid;
+  gap: 10px;
+  max-width: 760px;
+}
+.qv-pg .qv-pi {
+  font-size: 18px;
+  font-family: inherit;
+}
+.qv-d {
+  flex: none;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 500;
+}
+.qv-mo {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 10px 16px;
+  width: 100%;
+  text-align: left;
+  padding: 16px 18px;
+  border-radius: 20px;
+  background: rgba(11, 8, 6, 0.55);
+  border: 1px solid color-mix(in srgb, var(--c) 14%, transparent);
+  animation: rowIn 0.55s var(--ease) backwards;
+  transition:
+    transform 0.35s var(--ease),
+    background 0.25s,
+    border-color 0.25s;
+}
+button.qv-mo:hover {
+  transform: translateX(5px);
+  background: color-mix(in srgb, var(--c) 10%, rgba(11, 8, 6, 0.6));
+  border-color: color-mix(in srgb, var(--c) 40%, transparent);
+}
+.qv-mo.tot {
+  background: color-mix(in srgb, var(--c) 12%, rgba(11, 8, 6, 0.6));
+  border-color: color-mix(in srgb, var(--c) 34%, transparent);
+  margin-bottom: 8px;
+}
+.qv-mt {
+  font-family: var(--f-display);
+  font-weight: 800;
+  font-size: 22px;
+}
+.qv-mo .go {
+  position: absolute;
+  right: 16px;
+  top: 18px;
+  width: 20px;
+  height: 20px;
+  color: var(--c);
+  opacity: 0;
+  transition: opacity 0.25s;
+}
+button.qv-mo:hover .go {
+  opacity: 1;
+}
+.qv-bar {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 3px;
+  height: 10px;
+  border-radius: 6px;
+  overflow: hidden;
+}
+.qv-bar i {
+  background: var(--s);
+  min-width: 6px;
+}
+.qv-bar i.z {
+  flex: 1;
+  background: var(--line);
+}
+.qv-nums {
+  grid-row: 1;
+  grid-column: 2;
+  display: flex;
+  gap: 16px;
+  color: var(--muted);
+  font-size: 15px;
+  margin-right: 28px;
+}
+.qv-mo.tot .qv-nums {
+  margin-right: 0;
+}
+.qv-nums b {
+  color: var(--cream);
+  font-size: 17px;
+  margin-right: 5px;
+}
+.qv-cr {
+  display: inline-flex;
+  align-items: center;
+}
+.qv-cr svg {
+  width: 16px;
+  height: 16px;
+  margin-right: 6px;
+}
+.qv-st {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.qv-st span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.qv-st i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--s);
+}
+.qv-st b {
+  color: var(--cream);
+}
+@media (max-width: 560px) {
+  .qv-seg {
+    display: grid;
+    width: 100%;
+  }
+  .qv-seg button {
+    padding: 10px 6px;
+    font-size: 15px;
+  }
+  .qv-mo {
+    grid-template-columns: 1fr;
+  }
+  .qv-nums {
+    grid-row: auto;
+    grid-column: 1;
+    margin-right: 0;
+  }
+}

@@ -68,8 +68,9 @@ export const OS_SCHEMA = {
     { name: "POV", color: "#e0679a" },
   ],
 
-  /* tipovi perioda klijenta (items.type) */
-  periodTypes: ["month", "cycle", "platform", "project"],
+  /* tipovi perioda klijenta (items.type). quarter (od 2027, ILS) grupiše mesece: mesec ima
+     parentId = kvartal (public/os-app/quarters.js) */
+  periodTypes: ["month", "quarter", "cycle", "platform", "project"],
 
   /* fiksni kurs za sabiranje EUR i RSD u Skeylo Finance */
   eurToRsd: 117.2,
@@ -81,7 +82,7 @@ export type OsStatusId = OsStatus["id"];
 /* Kolekcije u os.docs (col). MCP čita i piše samo kroz ova imena. */
 export const OS_COLS = {
   clients: "clients",
-  items: "items", // periodi: meseci, ciklusi, platforma, projekti
+  items: "items", // periodi: meseci, kvartali, ciklusi, platforma, projekti
   scripts: "scripts",
   comments: "comments", // komentari klijenta na skripte
   creatives: "creatives",
@@ -102,7 +103,7 @@ export const OS_COLS = {
   noteFolders: "noteFolders", // folderi u General-u
   files: "files", // fajlovi u General-u (os-assets)
   angles: "angles", // uglovi skripti po klijentu
-  goals: "goals", // Top Goals
+  goals: "goals", // Top Goals (bez clientId = timski; sa clientId + periodId = cilj kvartala klijenta)
   cpages: "cpages", // stranice o klijentu (Client Platform)
   leads: "leads", // prodajni leadovi Skeylo-a (kontakti ne idu kroz MCP)
 } as const;

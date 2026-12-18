@@ -769,6 +769,11 @@ Formats: ${OS_SCHEMA.formats.map((f) => f.name).join(", ")}.
 HOW WORK IS ORGANIZED
 - Most records belong to a client and a period. A period is usually a
   retainer month ("Decembar 2026"); older ones are cycles ("Ciklus 4").
+- From 2027 ILS plans by quarter: a quarter period ("Kvartal 1 2027")
+  groups its months (period.parent). Scripts, creatives, reports and
+  finance stay in months; where {quarter: "Kvartal 1 2027"} covers them
+  all. Quarter plans are pages in the quarter's space, quarter goals are
+  goals with client and period, quarter tasks have project = the quarter.
 - Script pipeline (status id, then name):
   ${pipe}.
 - The client portal shows scripts (title, status, text), client comments,
