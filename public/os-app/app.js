@@ -95,6 +95,20 @@
     );
   const SV = (p, w = 2) =>
     `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
+  /* slike i video: male verzije za prikaz, original za Export (media.js) */
+  const SM = window.SkeyloMedia || {
+    thumb: (s) => s,
+    prev: (s) => s,
+    video: (s) => s,
+    direct: (s) => s,
+    attrs: (s) => ` src="${esc(s)}"`,
+    next: () => null,
+    hi() {},
+    warm() {},
+    keys: () => [],
+    make: async () => null,
+    store: async () => {},
+  };
   const IC = {
     plus: SV('<path d="M12 5v14M5 12h14"/>', 2.4),
     go: '<svg class="go" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
@@ -11703,8 +11717,13 @@
     );
   };
   const fcSrc = (x) => (x ? x.url || (x.asset ? "/_blob/" + x.asset : "") : "");
-  const fcPoster = (c) =>
-    fcSrc(c.poster) || (fcKind(c) !== "video" ? fcSrc((c.files || [])[0]) : "");
+  /* sličica kreative za kartice i fascikle (v/….t.webp; original ostaje za Export) */
+  const fcPoster = (c) => {
+    const p = fcSrc(c.poster),
+      f = (c.files || [])[0];
+    if (p) return SM.thumb(p);
+    return fcKind(c) !== "video" && f ? SM.thumb(fcSrc(f), f.type) : "";
+  };
   const fcExtOf = (x) => {
     const n = String((x && x.name) || ""),
       m = n.match(/\.([a-z0-9]{2,5})$/i);
@@ -11963,8 +11982,11 @@
     throw { code: "no_store" };
   }
   async function fcDrop(x) {
-    /* briše fajl iz skladišta (nepovratno) */
+    /* briše fajl iz skladišta (nepovratno), sa njegovim manjim verzijama (v/… u os-assets) */
     if (!x) return;
+    const vks = SM.keys(fcSrc(x));
+    if (vks.length && window.OS && window.OS.files)
+      window.OS.files.remove(vks).catch(() => {});
     try {
       if (x.path && STORE_EXT && STORE_EXT.remove)
         await STORE_EXT.remove(x.path);
@@ -12318,7 +12340,7 @@
       f = (x.files || [])[0] || {},
       n = fcOpenCC(x.id).length + fcOpenN(x.id).length;
     return `<article class="fcc" data-fcid="${esc(x.id)}" style="--i:${i}"${fine ? ' draggable="true"' : ""}>
-    <button class="fcc-f" type="button" data-fc-open="${esc(x.id)}" aria-label="${esc(x.title || "Kreativa")}">${p ? `<img class="fcc-pos" src="${esc(p)}" alt="" decoding="async" loading="lazy" draggable="false">` : `<span class="fcc-none">${IC_FC}</span>`}${k === "video" && !f.parts && fcSrc(f) ? `<video class="fcc-vid" muted loop playsinline preload="none" data-src="${esc(fcSrc(f))}"></video>` : ""}${k !== "image" ? `<span class="fcc-k">${k === "video" ? IC_FCPLAY : IC_FCCAR}</span>` : ""}${n ? `<span class="fcc-cc" title="Otvoreni komentari">${IC.msg}${n}</span>` : ""}</button>
+    <button class="fcc-f" type="button" data-fc-open="${esc(x.id)}" aria-label="${esc(x.title || "Kreativa")}">${p ? `<img class="fcc-pos" src="${esc(p)}" alt="" decoding="async" loading="lazy" draggable="false">` : `<span class="fcc-none">${IC_FC}</span>`}${k === "video" && !f.parts && fcSrc(f) ? `<video class="fcc-vid" muted loop playsinline preload="none" data-src="${esc(SM.video(fcSrc(f)))}"></video>` : ""}${k !== "image" ? `<span class="fcc-k">${k === "video" ? IC_FCPLAY : IC_FCCAR}</span>` : ""}${n ? `<span class="fcc-cc" title="Otvoreni komentari">${IC.msg}${n}</span>` : ""}</button>
     <div class="fcc-b"><span class="fcc-n">${fcNN(i)}</span><span class="fcc-t">${esc(x.title || "Kreativa")}</span><button class="fcc-dl" type="button" data-fc-export="${esc(x.id)}" aria-label="Export: ${esc(x.title || "Kreativa")}" title="Export">${IC_FCDL}</button></div>
   </article>`;
   }
@@ -12623,12 +12645,46 @@
     } else if (ok && er)
       toast(`${ok} ${fcWord(ok)} ${fcJe(ok)} u CRM-u, ${er} nije otpremljeno`);
   }
+  /* manje verzije kreative (media.js, v/c/… u os-assets): slike t + p jedna po jedna (memorija),
+     poster t. Otpremaju se čim je original gore, a kreativa se upisuje tek kad su gotove. */
+  function fcVariants(files, kind) {
+    let q = Promise.resolve();
+    const made = files.map((f) =>
+      kind === "video"
+        ? null
+        : (q = q
+            .then(() => SM.make(f, { p: !/gif/i.test(fcType(f)) }))
+            .catch(() => null)),
+    );
+    const jobs = [];
+    return {
+      file(i, ref) {
+        if (made[i] && ref && ref.url)
+          jobs.push(made[i].then((v) => SM.store(ref.url, v)));
+      },
+      poster(pb, ref) {
+        if (pb && ref && ref.url)
+          jobs.push(
+            SM.make(pb, { p: false })
+              .then((v) => SM.store(ref.url, v))
+              .catch(() => {}),
+          );
+      },
+      done: () => Promise.all(jobs).catch(() => {}),
+      /* 720p video za gledanje pravi se u pozadini, kreativa ga ne čeka */
+      video(ref, file) {
+        if (kind === "video" && ref && ref.url && SM.videoLater)
+          SM.videoLater(ref.url, file);
+      },
+    };
+  }
   async function fcProcess(u) {
     u.state = "up";
     u.prog = 0;
     fcPaintUp(u);
     const done = [];
     try {
+      const VV = fcVariants(u.files, u.kind);
       const metas = [];
       if (u.kind === "video") {
         const m = await fcVideoInfo(u.files[0]);
@@ -12659,6 +12715,7 @@
           base + fcNN(i) + "." + fcExtOf({ name: f.name, type: t }),
         );
         done.push(ref);
+        VV.file(i, ref);
         at += f.size;
         files.push(
           Object.assign(
@@ -12674,8 +12731,10 @@
       if (pb) {
         const ref = await fcPut(pb, "image/jpeg", null, base + "poster.jpg");
         done.push(ref);
+        VV.poster(pb, ref);
         poster = Object.assign({}, ref, { w: metas[0].w, h: metas[0].h });
       }
+      await VV.done();
       FC_NEW.add(u.id);
       setTimeout(() => FC_NEW.delete(u.id), 6000);
       u.state = "done";
@@ -12699,6 +12758,7 @@
         FC_NEW.delete(u.id);
         throw e;
       }
+      VV.video(files[0], u.files[0]);
       fcPaintUp(u);
       setTimeout(
         () => {
@@ -13024,6 +13084,18 @@
     ["#fcvNext", "#fcvNextM"].forEach(
       (s) => ($(s).disabled = i < 0 || i >= L.length - 1),
     );
+    /* susedne kreative unapred (sličica + pregled prve slike), pa ←/→ prikazuje odmah */
+    if (first)
+      SM.warm(
+        [L[i - 1], L[i + 1]]
+          .filter((x) => x && fcKind(x) !== "video")
+          .flatMap((x) => {
+            const g = (x.files || [])[0];
+            return g
+              ? [SM.thumb(fcSrc(g), g.type), SM.prev(fcSrc(g), g.type)]
+              : [];
+          }),
+      );
     const ti = $("#fcvTitle");
     if (document.activeElement !== ti) ti.value = c.title || "";
     const f = (c.files || [])[0] || {},
@@ -13072,6 +13144,7 @@
       fcStop();
       fcFit(c);
       fcvMedia.innerHTML = fcMediaHTML(c);
+      SM.hi(fcvMedia);
       fcInitMedia(c);
       fcAmb(fcPoster(c));
     }
@@ -13142,7 +13215,9 @@
       }
     };
     im.onerror = () => {
-      if (tok === fcAmbTok) cv.hidden = true;
+      const nx = tok === fcAmbTok && SM.next(im.src);
+      if (nx) im.src = nx;
+      else if (tok === fcAmbTok) cv.hidden = true;
     };
     im.src = src;
   }
@@ -13166,13 +13241,13 @@
       fs = c.files || [],
       f = fs[0] || {};
     if (k === "video")
-      return `<div class="fvp"><video playsinline loop preload="auto"${c.poster ? ` poster="${esc(fcSrc(c.poster))}"` : ""}${f.parts ? "" : ` src="${esc(fcSrc(f))}"`}></video>
+      return `<div class="fvp"><video playsinline loop preload="auto"${c.poster ? ` poster="${esc(SM.direct(fcSrc(c.poster)))}"` : ""}${f.parts ? "" : ` src="${esc(SM.video(fcSrc(f)))}"`}></video>
     <button class="fvp-big" type="button" data-fvp="play" aria-label="Pusti">${FC_I_PL.replace(' class="i-pl"', "")}</button>
     <div class="fvp-ctl"><button type="button" data-fvp="play" aria-label="Pusti ili pauziraj">${FC_I_PL}${FC_I_PA}</button><div class="fvp-s"><i class="fvp-fill"></i><span class="fvp-mk"></span><i class="fvp-kn"></i></div><span class="fvp-tm"><b class="fvp-c">0:00</b> / <span class="fvp-d">${f.dur ? fcT(f.dur) : "0:00"}</span></span><button type="button" data-fvp="mute" aria-label="Zvuk">${FC_I_VO}${FC_I_MU}</button></div>
     ${f.parts ? `<div class="fcv-load">${fcRing(0)}</div>` : ""}</div>`;
     if (k === "carousel")
-      return `<div class="fcs"><div class="fcs-t">${fs.map((x, i) => `<img src="${esc(fcSrc(x))}" alt="Slajd ${i + 1}" draggable="false"${i > 1 ? ' loading="lazy"' : ""}>`).join("")}</div><button class="fcs-a p" type="button" data-fcs="-1" aria-label="Prethodni slajd">${fcChev(-1)}</button><button class="fcs-a n" type="button" data-fcs="1" aria-label="Sledeći slajd">${fcChev(1)}</button><div class="fcs-d">${fs.map((x, i) => `<i${i ? "" : ' class="on"'}></i>`).join("")}</div></div>`;
-    return `<img src="${esc(fcSrc(f))}" alt="${esc(c.title || "Kreativa")}" draggable="false">`;
+      return `<div class="fcs"><div class="fcs-t">${fs.map((x, i) => `<img${SM.attrs(fcSrc(x), x.type)} alt="Slajd ${i + 1}" decoding="async" draggable="false"${i > 1 ? ' loading="lazy"' : ""}>`).join("")}</div><button class="fcs-a p" type="button" data-fcs="-1" aria-label="Prethodni slajd">${fcChev(-1)}</button><button class="fcs-a n" type="button" data-fcs="1" aria-label="Sledeći slajd">${fcChev(1)}</button><div class="fcs-d">${fs.map((x, i) => `<i${i ? "" : ' class="on"'}></i>`).join("")}</div></div>`;
+    return `<img${SM.attrs(fcSrc(f), f.type)} alt="${esc(c.title || "Kreativa")}" decoding="async" draggable="false">`;
   }
   function fcInitMedia(c) {
     fcVP = null;
@@ -13645,6 +13720,7 @@
     const ring = box.querySelector(".p");
     const done = [];
     try {
+      const VV = fcVariants(files, kind);
       const metas = [];
       if (kind === "video") metas.push(await fcVideoInfo(files[0]));
       else for (const f of files) metas.push(await fcImageInfo(f));
@@ -13671,6 +13747,7 @@
           base + fcNN(i) + "." + fcExtOf({ name: f.name, type: t }),
         );
         done.push(ref);
+        VV.file(i, ref);
         at += f.size;
         out.push(
           Object.assign(
@@ -13686,8 +13763,10 @@
       if (pb) {
         const ref = await fcPut(pb, "image/jpeg", null, base + "poster.jpg");
         done.push(ref);
+        VV.poster(pb, ref);
         poster = Object.assign({}, ref, { w: metas[0].w, h: metas[0].h });
       }
+      await VV.done();
       const old = {
           kind: fcKind(c),
           files: c.files,
@@ -13703,6 +13782,7 @@
         updatedAt: Date.now(),
         v,
       });
+      VV.video(out[0], files[0]);
       box.remove();
       renderFC();
       toast("Nova verzija je u CRM-u", async () => {

@@ -3,7 +3,7 @@
 // Javni folder iz OS General-a (/f/<token>): fajlovi foldera i podfoldera za preuzimanje.
 // Klik na karticu preuzme jedan fajl (Supabase ?download= daje pravo ime), „Preuzmi sve“
 // i „Preuzmi“ kod podfoldera pakuju ZIP u pregledaču (zip.ts).
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { Download, Loader2, Play, X } from "lucide-react";
@@ -484,7 +484,22 @@ function FileCard({
   src: (b: string) => string;
 }) {
   const k = kind(f);
-  const pic = f.thumb ? src(f.thumb) : k === "img" ? src(f.blob) : "";
+  /* sličica: v/<blob>.t.webp (public/os-app/media.js), pa stara sličica, pa original slike */
+  const pics = [
+    ...((k === "img" && !/svg/i.test(f.type || "")) || k === "vid"
+      ? [src("") + "v/" + encodeURIComponent(f.blob) + ".t.webp"]
+      : []),
+    ...(f.thumb ? [src(f.thumb)] : []),
+    ...(k === "img" ? [src(f.blob)] : []),
+  ];
+  const [pi, setPi] = useState(0);
+  const pic = pics[pi] || "";
+  const imgRef = useRef<HTMLImageElement>(null);
+  /* slika koja je pala pre hidratacije nije videla onError */
+  useEffect(() => {
+    const i = imgRef.current;
+    if (i && i.complete && !i.naturalWidth) setPi((n) => n + 1);
+  }, []);
   return (
     <a
       href={href}
@@ -495,7 +510,9 @@ function FileCard({
         {pic ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
+            ref={imgRef}
             src={pic}
+            onError={() => setPi((n) => n + 1)}
             alt=""
             loading="lazy"
             decoding="async"

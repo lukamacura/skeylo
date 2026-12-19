@@ -766,6 +766,8 @@
   }
   function failOf(x) {
     const t = (x.responseText || "").toLowerCase();
+    if (x.status === 409 || /duplicate|already exists/.test(t))
+      return { code: "failed", status: 409, dup: true };
     if (x.status === 413 || /too large|maximum allowed size|exceeded/.test(t))
       return { code: "too_large" };
     if (x.status === 415 || /mime|invalid_mime/.test(t))
@@ -891,8 +893,23 @@
           code: "too_large",
           msg: `„${file.name || "Fajl"}“ je veći od ${maxLbl}.`,
         };
-      const id = newId() + newId().slice(0, 8),
+      const id = OS.files.newId(),
         type = file.type || "application/octet-stream",
+        onP = (p) => onProgress && onProgress(Math.min(1, Math.max(0, p)));
+      if (file.size <= PART) await putOnce(file, type, id, onP, "os-assets");
+      else await putResumable(file, type, id, onP, "os-assets");
+      onP(1);
+      return { id, url: "/_blob/" + id };
+    },
+    /* id unapred: media.js pravi verzije (v/<id>.…) paralelno sa originalom */
+    newId: () => newId() + newId().slice(0, 8),
+    async putAs(id, file, { onProgress } = {}) {
+      if (file.size > MAX_MB * 1024 * 1024)
+        throw {
+          code: "too_large",
+          msg: `„${file.name || "Fajl"}“ je veći od ${maxLbl}.`,
+        };
+      const type = file.type || "application/octet-stream",
         onP = (p) => onProgress && onProgress(Math.min(1, Math.max(0, p)));
       if (file.size <= PART) await putOnce(file, type, id, onP, "os-assets");
       else await putResumable(file, type, id, onP, "os-assets");
@@ -906,6 +923,22 @@
       if (error) throw { code: "failed", cause: error };
     },
     usage: () => storage.usage(),
+  };
+  /* Manje verzije za prikaz (media.js): v/… u os-assets. Bucket nema UPDATE pravilo, pa je
+     verzija koja već postoji (drugi uređaj ili skripta) uspeh, ne greška. */
+  OS.variants = {
+    async put(key, blob, onProgress) {
+      const type = blob.type || "application/octet-stream",
+        onP = (p) => onProgress && onProgress(Math.min(1, Math.max(0, p)));
+      try {
+        if (blob.size <= PART) await putOnce(blob, type, key, onP, "os-assets");
+        else await putResumable(blob, type, key, onP, "os-assets");
+      } catch (e) {
+        if (e && (e.status === 409 || e.dup)) return true;
+        throw e;
+      }
+      return true;
+    },
   };
 
   // app.js postavlja window.SkeyloOS tek kad se učita; tada mu predaj skladište.

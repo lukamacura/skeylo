@@ -4799,6 +4799,16 @@ p{line-height:1.65;margin:0}
     thStage = $("#thStage"),
     thAmb = $("#thAmb");
   const srcOf = (x) => (x ? x.url || (x.asset ? "/_blob/" + x.asset : "") : "");
+  /* slike i video: male verzije za prikaz (sličica, pregled, 720p video), original za preuzimanje
+     (/os-app/media.js, isti kao u OS-u) */
+  const SM = window.SkeyloMedia || {
+    thumb: (s) => s,
+    video: (s) => s,
+    direct: (s) => s,
+    attrs: (s) => ` src="${esc(s)}"`,
+    next: () => null,
+    hi() {},
+  };
   const kindOf = (c) => {
     const fs = c.files || [];
     return (
@@ -4814,11 +4824,14 @@ p{line-height:1.65;margin:0}
     const f = (c.files || [])[0] || {};
     return f.w && f.h ? f.w / f.h : kindOf(c) === "video" ? 9 / 16 : 4 / 5;
   };
-  const posterOf = (c) =>
-    srcOf(c.poster) ||
-    (kindOf(c) !== "video" && kindOf(c) !== "doc"
-      ? srcOf((c.files || [])[0])
-      : "");
+  const posterOf = (c) => {
+    const p = srcOf(c.poster),
+      f = (c.files || [])[0];
+    if (p) return SM.thumb(p);
+    return kindOf(c) !== "video" && kindOf(c) !== "doc" && f
+      ? SM.thumb(srcOf(f), f.type)
+      : "";
+  };
   const filesSig = (c) =>
     (c.files || []).map(srcOf).join("|") + "#" + srcOf(c.poster);
   const fmtT = (s) => {
@@ -5129,7 +5142,7 @@ p{line-height:1.65;margin:0}
       p = posterOf(c),
       cm = openCC(c.id).length;
     return `<li class="gli${ST.crFresh.has(c.id) ? " fresh" : ""}" style="--i:${i}"><button class="gcard" type="button" data-crid="${esc(c.id)}" data-kind="${k}">
-      <span class="gframe">${p ? `<img class="gpos" src="${esc(p)}" alt="" decoding="async"${i > 5 ? ' loading="lazy"' : ""}>` : k === "doc" ? `<span class="gnone gdoc"><b>${esc(extOf(c).toUpperCase())}</b></span>` : `<span class="gnone">${I_FILM}</span>`}${k === "video" ? `<video class="gvid" muted loop playsinline preload="none" data-src="${esc(srcOf(f))}"></video>` : ""}${k === "video" || k === "carousel" ? `<span class="gk" aria-hidden="true">${k === "video" ? I_PLAY : I_CAR}</span>` : ""}<i class="gscan" aria-hidden="true"></i></span>
+      <span class="gframe">${p ? `<img class="gpos" src="${esc(p)}" alt="" decoding="async"${i > 5 ? ' loading="lazy"' : ""}>` : k === "doc" ? `<span class="gnone gdoc"><b>${esc(extOf(c).toUpperCase())}</b></span>` : `<span class="gnone">${I_FILM}</span>`}${k === "video" ? `<video class="gvid" muted loop playsinline preload="none" data-src="${esc(SM.video(srcOf(f)))}"></video>` : ""}${k === "video" || k === "carousel" ? `<span class="gk" aria-hidden="true">${k === "video" ? I_PLAY : I_CAR}</span>` : ""}<i class="gscan" aria-hidden="true"></i></span>
       <span class="gtitle">${titleWithIcon(c.title || "Kreativa", cm ? `<i class="scm" aria-label="Ima komentar">${I_MSG}</i>` : "")}</span>
     </button></li>`;
   }
@@ -5419,6 +5432,7 @@ p{line-height:1.65;margin:0}
     navState(L, i);
     $("#thT").textContent = c.title || "Kreativa";
     thMedia.innerHTML = mediaHTML(c);
+    SM.hi(thMedia);
     thMedia.dataset.sig = filesSig(c);
     if (cur.sec === "gn") thComp.innerHTML = dlHTML(c);
     else if (first || !thComp.firstChild || thComp.querySelector(".gdl"))
@@ -5456,6 +5470,7 @@ p{line-height:1.65;margin:0}
       stopMedia();
       TH.ar = arOf(c);
       thMedia.innerHTML = mediaHTML(c);
+      SM.hi(thMedia);
       thMedia.dataset.sig = filesSig(c);
       fitMedia();
       initMedia();
@@ -5512,7 +5527,9 @@ p{line-height:1.65;margin:0}
       }
     };
     im.onerror = () => {
-      if (tok === ambTok) thAmb.hidden = true;
+      const nx = tok === ambTok && SM.next(im.src);
+      if (nx) im.src = nx;
+      else if (tok === ambTok) thAmb.hidden = true;
     };
     im.src = src;
   }
@@ -5560,17 +5577,17 @@ p{line-height:1.65;margin:0}
       fs = c.files || [],
       f = fs[0] || {};
     if (k === "video")
-      return `<div class="vp" data-vp><video class="vpv" src="${esc(srcOf(f))}"${c.poster ? ` poster="${esc(srcOf(c.poster))}"` : ""} playsinline loop preload="auto"></video>
+      return `<div class="vp" data-vp><video class="vpv" src="${esc(SM.video(srcOf(f)))}"${c.poster ? ` poster="${esc(SM.direct(srcOf(c.poster)))}"` : ""} playsinline loop preload="auto"></video>
       <button class="vp-big" type="button" data-vpplay aria-label="Pusti">${iPlay}</button>
       <div class="vp-ctl"><button class="vp-pp" type="button" data-vpplay aria-label="Pusti ili pauziraj">${iPlay}${iPause}</button>
         <div class="vp-scrub" data-scrub><i class="vp-buf"></i><i class="vp-fill"></i><span class="vp-marks"></span><i class="vp-knob"></i></div>
         <span class="vp-time"><b class="vp-cur">0:00</b> / <span class="vp-dur">${f.dur ? fmtT(f.dur) : "0:00"}</span></span>
         <button class="vp-mute" type="button" data-vpmute aria-label="Zvuk">${iVol}${iMute}</button></div></div>`;
     if (k === "carousel")
-      return `<div class="cs" data-cs><div class="cs-track">${fs.map((x, i) => `<img src="${esc(srcOf(x))}" alt="Slajd ${i + 1}" draggable="false"${i > 1 ? ' loading="lazy"' : ""}>`).join("")}</div>
+      return `<div class="cs" data-cs><div class="cs-track">${fs.map((x, i) => `<img${SM.attrs(srcOf(x), x.type)} alt="Slajd ${i + 1}" decoding="async" draggable="false"${i > 1 ? ' loading="lazy"' : ""}>`).join("")}</div>
       <button class="cs-a prev" type="button" data-csd="-1" aria-label="Prethodni slajd">${chev(-1)}</button><button class="cs-a next" type="button" data-csd="1" aria-label="Sledeći slajd">${chev(1)}</button>
       <div class="cs-dots" aria-hidden="true">${fs.map((x, i) => `<i${i ? "" : ' class="on"'}></i>`).join("")}</div></div>`;
-    return `<img class="im" src="${esc(srcOf(f))}" alt="${esc(c.title || "Kreativa")}" draggable="false">`;
+    return `<img class="im"${SM.attrs(srcOf(f), f.type)} alt="${esc(c.title || "Kreativa")}" decoding="async" draggable="false">`;
   }
   function initMedia() {
     VP = null;

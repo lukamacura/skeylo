@@ -21,6 +21,20 @@ window.SKNotes = function (X) {
   "use strict";
   const { S, api, esc, SV, toast, errMsg } = X;
   const $ = (s, r = document) => r.querySelector(s);
+  /* slike i video: male verzije za prikaz, original za preuzimanje (media.js) */
+  const SM = window.SkeyloMedia || {
+    thumb: (s) => s,
+    prev: (s) => s,
+    video: (s) => s,
+    direct: (s) => s,
+    origOf: (s) => s,
+    attrs: (s) => ` src="${esc(s)}"`,
+    hi() {},
+    warm() {},
+    keys: () => [],
+    make: async () => null,
+    store: async () => {},
+  };
   const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const adl = window.OS_DL || ((s) => s); // kašnjenje ulaska po krivoj iz motion.js
   const touch = () => matchMedia("(hover: none)").matches;
@@ -1477,7 +1491,7 @@ window.SKNotes = function (X) {
       h += `<div class="nb-t" contenteditable="true" spellcheck="false" data-ph="${PH[t]}"></div>`;
     else if (t === "hr") h += `<div class="nb-x nb-hr"><hr></div>`;
     else if (t === "img")
-      h += `<figure class="nb-x nb-img">${b.src ? `<span class="nb-iw"${b.w ? ` style="width:${b.w}%"` : ""}><img src="${esc(b.src)}" alt="${esc(b.alt || "")}" loading="lazy" draggable="false"><span class="nb-rz" aria-hidden="true" title="Prevuci za veličinu · dupli klik vraća original"></span></span>` : `<span class="nb-up">Otpremam sliku…</span>`}</figure>`;
+      h += `<figure class="nb-x nb-img">${b.src ? `<span class="nb-iw"${b.w ? ` style="width:${b.w}%"` : ""}><img src="${esc(SM.prev(b.src))}" decoding="async" alt="${esc(b.alt || "")}" loading="lazy" draggable="false"><span class="nb-rz" aria-hidden="true" title="Prevuci za veličinu · dupli klik vraća original"></span></span>` : `<span class="nb-up">Otpremam sliku…</span>`}</figure>`;
     else if (t === "draw")
       h += `<figure class="nb-x nb-draw">${b.src ? `<span class="nb-iw"${b.w ? ` style="width:${b.w}%"` : ""}><img src="${esc(b.src)}" alt="Crtež" loading="lazy" draggable="false" onerror="this.closest('.nb-draw').classList.add('bad')"><span class="nb-de">${I.pen}<span>Izmeni</span></span><span class="nb-dx">Preview nije mogao da se učita. Klikni da otvoriš crtež.</span><span class="nb-rz" aria-hidden="true" title="Prevuci za veličinu · dupli klik vraća original"></span></span>` : `<span class="nb-up">Crtež je otvoren…</span>`}</figure>`;
     else if (t === "file")
@@ -2615,7 +2629,7 @@ window.SKNotes = function (X) {
           const st = `--k:${k};--n:${th.length}`;
           if (n)
             return `<span class="gsh" style="${st}"><span class="gsh-i">${n.icon ? emo(n.icon) : I.doc}</span><b>${esc(n.title || "Bez naslova")}</b><i></i><i></i><i></i></span>`;
-          const src = x.thumb || (fkind(x) === "img" ? x.url : "");
+          const src = fthumb(x);
           return src
             ? `<img class="gsh-ph" src="${esc(src)}" alt="" loading="lazy" decoding="async" draggable="false" style="${st}">`
             : `<span class="gsh gsh-f" style="${st};--fx:${fcolor(x)}"><em>${esc(fext(x.name))}</em><b>${esc(baseName(x.name))}</b></span>`;
@@ -3206,7 +3220,11 @@ window.SKNotes = function (X) {
           const used = new Set(allFiles().map((x) => x.blob)),
             bl = xdocs
               .filter((d) => !fileOf(d.id) && !used.has(d.data.blob))
-              .flatMap((d) => [d.data.blob, d.data.thumbBlob])
+              .flatMap((d) => [
+                d.data.blob,
+                d.data.thumbBlob,
+                ...(d.data.blob ? SM.keys(d.data.url) : []),
+              ])
               .filter(Boolean);
           if (bl.length)
             store()
@@ -6948,10 +6966,10 @@ window.SKNotes = function (X) {
         } else if (tag === "UL" || tag === "OL") walkList(n, 0);
         else if (tag === "LI") walkLi(n, 0, "ul");
         else if (tag === "IMG") {
-          if (keepImg(n.getAttribute("src")))
+          if (keepImg(SM.origOf(n.getAttribute("src"))))
             out.push({
               t: "img",
-              src: n.getAttribute("src"),
+              src: SM.origOf(n.getAttribute("src")),
               alt: n.getAttribute("alt") || "",
             });
         } else if (tag === "TABLE") {
@@ -7115,6 +7133,17 @@ window.SKNotes = function (X) {
     });
   async function upload(f, kind, onP) {
     const st = store();
+    if (st && st.putAs && kind === "img" && !/svg/i.test(f.type)) {
+      /* manje verzije (sličica + pregled) idu paralelno sa originalom, a pre nego što se slika
+         pojavi u stranici, pa ih niko ne traži pre vremena */
+      const id = st.newId(),
+        vv = SM.make(f, { p: !/gif/i.test(f.type) })
+          .then((v) => SM.store("/_blob/" + id, v))
+          .catch(() => {});
+      const r = await st.putAs(id, f, { onProgress: onP });
+      await vv;
+      return r.url;
+    }
     if (st) return (await st.put(f, { onProgress: onP })).url;
     const A = X.assets();
     if (A) return "/_blob/" + (await A.upload(f)).id;
@@ -8426,6 +8455,13 @@ window.SKNotes = function (X) {
           : f.type === "application/pdf" || /\.pdf$/i.test(f.name || "")
             ? "pdf"
             : "doc";
+  /* sličica fajla za mrežu i fascikle: slika → v/<id>.t.webp, video → kadar sačuvan pri otpremanju */
+  const fthumb = (f) =>
+    fkind(f) === "img"
+      ? SM.thumb(f.url, f.type)
+      : f.thumb
+        ? SM.direct(f.thumb)
+        : "";
   const fext = (n) => {
     const m = /\.([a-z0-9]{1,5})$/i.exec(n || "");
     return m ? m[1].toUpperCase() : "FAJL";
@@ -8505,12 +8541,12 @@ window.SKNotes = function (X) {
   function fileTile(f, style, up) {
     const k = fkind(f),
       u = !up && who(f.createdBy),
-      th = up ? up.preview : f.thumb || (k === "img" ? f.url : ""),
+      th = up ? up.preview : fthumb(f),
       media = !!th || (k === "vid" && !up && f.url);
     const bg = th
       ? `<img src="${esc(th)}" alt="" loading="lazy" decoding="async" draggable="false">`
       : media
-        ? `<video src="${esc(f.url)}#t=0.5" preload="metadata" muted playsinline tabindex="-1"></video>`
+        ? `<video src="${esc(SM.video(f.url))}#t=0.5" preload="metadata" muted playsinline tabindex="-1"></video>`
         : "";
     /* bez sličice: list papira sa presavijenim ćoškom, a na njemu tip fajla (PDF, XLSX…) */
     const face = media
@@ -8824,13 +8860,54 @@ window.SKNotes = function (X) {
   async function upOne(u) {
     const file = u.file;
     try {
-      const th = await makeThumb(file).catch(() => null);
-      const tb =
-        th && th.blob ? await putBlob(th.blob).catch(() => null) : null;
-      const r = await putBlob(file, (p) => {
-        u.p = p;
-        upPaint(u);
-      });
+      const st = store(),
+        fk = fkind(file),
+        onP = (p) => {
+          u.p = p;
+          upPaint(u);
+        };
+      /* slika i video: original i male verzije (v/<id>.…, media.js) idu paralelno, a fajl se
+         pojavljuje tek kad su verzije gore. thumb pokazuje na sličicu i za stariji OS. */
+      const vid =
+        st &&
+        st.putAs &&
+        (fk === "img" || fk === "vid") &&
+        !/svg/i.test(file.type)
+          ? st.newId()
+          : null;
+      let th, tb, r;
+      if (vid) {
+        const src = "/_blob/" + vid,
+          meta = (
+            fk === "img"
+              ? SM.make(file, { p: !/gif/i.test(file.type) }).then(
+                  (v) => v && { w: v.w, h: v.h, v },
+                )
+              : makeThumb(file).then(
+                  (m) => m && { ...m, v: m.blob ? { t: m.blob } : null },
+                )
+          ).catch(() => null),
+          put = meta.then((m) =>
+            m && m.v
+              ? SM.store(src, m.v).then(
+                  () => !!m.v.t,
+                  () => false,
+                )
+              : false,
+          );
+        let hasT;
+        [r, th, hasT] = await Promise.all([
+          st.putAs(vid, file, { onProgress: onP }),
+          meta,
+          put,
+        ]);
+        tb = hasT ? { url: SM.thumb(src, file.type), id: null } : null;
+        if (fk === "vid" && SM.videoLater) SM.videoLater(src, file);
+      } else {
+        th = await makeThumb(file).catch(() => null);
+        tb = th && th.blob ? await putBlob(th.blob).catch(() => null) : null;
+        r = await putBlob(file, onP);
+      }
       const now = Date.now(),
         id = "f" + Math.random().toString(36).slice(2, 10) + now.toString(36);
       const doc = {
@@ -8926,7 +9003,7 @@ window.SKNotes = function (X) {
       if (undone || fileOf(id) || !store()) return;
       if (allFiles().some((x) => x.blob === f.blob)) return;
       store()
-        .remove([f.blob, f.thumbBlob])
+        .remove([f.blob, f.thumbBlob, ...(f.blob ? SM.keys(f.url) : [])])
         .catch(() => {});
     }, 7000);
   }
@@ -9067,19 +9144,32 @@ window.SKNotes = function (X) {
     dl.setAttribute("download", f.name || "fajl");
     paintFvMeta();
     st.className = "gfv-st k-" + k;
+    /* slika: odmah sličica iz mreže (ista veličina okvira), pa oštar pregled; original = Preuzmi */
+    const box =
+      f.w && f.h
+        ? ` style="aspect-ratio:${f.w}/${f.h};width:min(100%,calc(var(--gfv-mh) * ${(f.w / f.h).toFixed(4)}))"`
+        : "";
     st.innerHTML =
       k === "img"
-        ? `<img src="${esc(f.url)}" alt="${esc(f.name)}" decoding="async">`
+        ? `<img${SM.attrs(f.url, f.type)} alt="${esc(f.name)}" decoding="async"${box}>`
         : k === "vid"
-          ? `<video src="${esc(f.url)}" controls playsinline preload="metadata"${f.thumb ? ` poster="${esc(f.thumb)}"` : ""}></video>`
+          ? `<video src="${esc(SM.video(f.url))}" controls playsinline preload="metadata"${f.thumb ? ` poster="${esc(SM.direct(f.thumb))}"` : ""}${box}></video>`
           : k === "aud"
             ? `<div class="gfv-card" style="--fx:${fcolor(f)}">${FI.aud}<b>${esc(f.name)}</b><audio src="${esc(f.url)}" controls preload="metadata"></audio></div>`
             : k === "pdf"
               ? `<iframe src="${esc(f.url)}#view=FitH" title="${esc(f.name)}"></iframe>`
               : `<div class="gfv-card" style="--fx:${fcolor(f)}"><span class="gfv-sh" aria-hidden="true"><i></i>${esc(fext(f.name))}</span><b>${esc(f.name)}</b><span>${esc(fsize(f.size))}</span><a class="pill solid" href="${esc(f.url)}" download="${esc(f.name)}">${I.dl}<span>Preuzmi</span></a></div>`;
+    SM.hi(st);
     const i = FV.list.indexOf(id);
     $("#gfvP").hidden = i <= 0;
     $("#gfvNx").hidden = i < 0 || i >= FV.list.length - 1;
+    /* susedne slike unapred, pa ←/→ prikazuje odmah */
+    SM.warm(
+      [FV.list[i - 1], FV.list[i + 1]]
+        .map(fileOf)
+        .filter((x) => x && fkind(x) === "img")
+        .map((x) => SM.prev(x.url, x.type)),
+    );
     if (el.hidden) {
       el.hidden = false;
       document.body.style.overflow = "hidden";

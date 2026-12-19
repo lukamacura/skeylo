@@ -3168,6 +3168,7 @@ body.nb-dragging * {
   height: 18px;
 }
 .gfv-st {
+  --gfv-mh: calc(100dvh - 110px);
   position: relative;
   min-height: 0;
   display: grid;
@@ -3177,7 +3178,7 @@ body.nb-dragging * {
 .gfv-st > img,
 .gfv-st > video {
   max-width: 100%;
-  max-height: calc(100dvh - 110px);
+  max-height: var(--gfv-mh);
   object-fit: contain;
   border-radius: 14px;
   box-shadow: 0 30px 80px -30px #000;
@@ -3387,11 +3388,8 @@ body.nb-dragging * {
     max-width: 150px;
   }
   .gfv-st {
+    --gfv-mh: calc(100dvh - 190px);
     padding: 4px 6px 76px;
-  }
-  .gfv-st > img,
-  .gfv-st > video {
-    max-height: calc(100dvh - 190px);
   }
   .gfv-nav {
     top: auto;
