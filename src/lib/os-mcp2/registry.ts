@@ -1626,20 +1626,29 @@ const E_TASK: Entity = {
   noStamp: 1,
 };
 
-/* General: stranice, folderi, fajlovi. space = General (null) ili period (mesec/projekat) */
+/* Stranice, folderi, fajlovi. space = "Private" (null, glavni prostor: lično), "General" klijenta
+   ("k:{klijent}", folder klijenta u Projektima) ili period (mesec/projekat) */
 const fSpace: Field = {
   k: "space",
   t: "str",
   db: "spaceId",
   w: 1,
-  note: '"General" or a period (client required)',
-  get: async (d, x) =>
-    d.spaceId
-      ? x.periodLabel(await x.periodById(d.spaceId)) || str(d.spaceId)
-      : "General",
+  note: '"General" with client = that client\'s General (team work), "Private" = your own, or a period (client required)',
+  get: async (d, x) => {
+    const sp = d.spaceId ? str(d.spaceId) : "";
+    if (!sp) return "Private";
+    if (sp.startsWith("k:")) {
+      const c = (await x.clients()).find((q) => q.id === sp.slice(2));
+      return "General · " + (c ? str(c.d.name) : sp.slice(2));
+    }
+    return x.periodLabel(await x.periodById(sp)) || sp;
+  },
   set: async (v, x, w) => {
     const a = str(v).trim();
-    if (!a || fold(a) === "general") return { spaceId: null };
+    if (fold(a) === "general" && w.clientId)
+      return { spaceId: "k:" + w.clientId };
+    if (!a || fold(a) === "general" || fold(a) === "private")
+      return { spaceId: null };
     if (!w.clientId) {
       const p = (await x.periods()).find(
         (q) => q.id === a || (a.length >= 4 && q.id.startsWith(a)),

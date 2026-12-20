@@ -2785,6 +2785,23 @@ window.SKNotes = function (X) {
         ) +
         (FS.length ? folderRow(FS, roots, anim, own) : "") +
         g.html;
+    } else if (!hubSpace) {
+      /* Private: samo tvoje (timski sadržaj je u General-u klijenta); ako je u glavnom prostoru
+         ostalo nešto timsko, vidi se ispod, da ništa ne nestane */
+      const mineP = part(true, 0),
+        team = part(false, mineP.n),
+        np = (pv) =>
+          mine.filter((n) => !n.parentId && !n.privateTo === !pv).length,
+        nf = (pv) => sfiles.filter((x) => !x.privateTo === !pv).length,
+        cm = cnt(np(true), nf(true)),
+        ct = cnt(np(false), nf(false));
+      html =
+        `<div class="gsec" style="${sec}" data-gme><h2>Stranice i fajlovi</h2>${cm ? `<span>${cm}</span>` : ""}</div>` +
+        mineP.html +
+        (team.empty
+          ? ""
+          : `<div class="gsec" style="${sec}"><h2>Tim, bez klijenta</h2>${ct ? `<span>${ct}</span>` : ""}</div>` +
+            team.html);
     } else {
       /* „Samo za tebe“ se pojavi kad u njemu nešto postoji (pravi se iz „Novo“ → Samo za mene) */
       const team = part(false, 0),
@@ -2914,10 +2931,10 @@ window.SKNotes = function (X) {
     $("#gpNew").hidden = !ok;
     if (!ok) {
       rendered = null;
-      $("#gpBackLbl").textContent = "General";
+      $("#gpBackLbl").textContent = "Private";
       backTo = "general";
       $("#gpState").innerHTML = S.ready
-        ? `<b>Stranica ne postoji</b>Možda je obrisana.<button class="pill" data-go="general">Nazad na General</button>`
+        ? `<b>Stranica ne postoji</b>Možda je obrisana.<button class="pill" data-go="general">Nazad na Private</button>`
         : "Učitavam…";
       return;
     }
@@ -9010,6 +9027,13 @@ window.SKNotes = function (X) {
 
   /* ---------------- pregled fajla ---------------- */
   let FV = null; // {id, list}
+  /* PDF: pregled i oznake kao u Preview-u (pdfed.js); bez njega ostaje ugrađeni pregled */
+  const PDFX = window.SKPdf
+    ? window.SKPdf({ api, me, toast, errMsg, esc, direct: (u) => SM.direct(u) })
+    : null;
+  const fvSync = () => {
+    if (FV && PDFX && PDFX.active()) PDFX.sync(fileOf(FV.id));
+  };
   function fvEl() {
     let el = $("#gfv");
     if (el) return el;
@@ -9035,6 +9059,10 @@ window.SKNotes = function (X) {
       <button type="button" class="gfv-nav n" id="gfvNx" aria-label="Sledeći fajl">${FI.r}</button>`;
     document.body.appendChild(el);
     $("#gfvX").onclick = closeFv;
+    /* PDF sa oznakama: Preuzmi daje ono što se vidi (original je u meniju „…“ u PDF-u) */
+    $("#gfvDl").addEventListener("click", (e) => {
+      if (PDFX && PDFX.active() && PDFX.download()) e.preventDefault();
+    });
     $("#gfvP").onclick = () => stepFv(-1);
     $("#gfvNx").onclick = () => stepFv(1);
     $("#gfvDel").onclick = () => {
@@ -9143,6 +9171,7 @@ window.SKNotes = function (X) {
     dl.href = f.url;
     dl.setAttribute("download", f.name || "fajl");
     paintFvMeta();
+    if (PDFX) PDFX.close();
     st.className = "gfv-st k-" + k;
     /* slika: odmah sličica iz mreže (ista veličina okvira), pa oštar pregled; original = Preuzmi */
     const box =
@@ -9157,9 +9186,12 @@ window.SKNotes = function (X) {
           : k === "aud"
             ? `<div class="gfv-card" style="--fx:${fcolor(f)}">${FI.aud}<b>${esc(f.name)}</b><audio src="${esc(f.url)}" controls preload="metadata"></audio></div>`
             : k === "pdf"
-              ? `<iframe src="${esc(f.url)}#view=FitH" title="${esc(f.name)}"></iframe>`
+              ? PDFX
+                ? ""
+                : `<iframe src="${esc(f.url)}#view=FitH" title="${esc(f.name)}"></iframe>`
               : `<div class="gfv-card" style="--fx:${fcolor(f)}"><span class="gfv-sh" aria-hidden="true"><i></i>${esc(fext(f.name))}</span><b>${esc(f.name)}</b><span>${esc(fsize(f.size))}</span><a class="pill solid" href="${esc(f.url)}" download="${esc(f.name)}">${I.dl}<span>Preuzmi</span></a></div>`;
     SM.hi(st);
+    if (k === "pdf" && PDFX) PDFX.open(st, f);
     const i = FV.list.indexOf(id);
     $("#gfvP").hidden = i <= 0;
     $("#gfvNx").hidden = i < 0 || i >= FV.list.length - 1;
@@ -9186,6 +9218,7 @@ window.SKNotes = function (X) {
     if (!el || el.hidden) return;
     const v = el.querySelector("video,audio");
     if (v) v.pause();
+    if (PDFX) PDFX.close();
     el.classList.remove("open");
     document.body.style.overflow = "";
     FV = null;
@@ -9215,6 +9248,7 @@ window.SKNotes = function (X) {
   const DROP_T = "#gpages .fcf[data-gf], #gpages .gtile[data-gid]";
   /* fajl pušten u „Samo za tebe“ (van foldera i stranica) postaje privatan */
   const inMe = (e) =>
+    !hubSpace ||
     !!(e.target && e.target.closest && e.target.closest("#gpages [data-gme]"));
   function dropEl() {
     let el = $("#gdropx");
@@ -9455,7 +9489,7 @@ window.SKNotes = function (X) {
       (pg
         ? ""
         : `<button type="button" role="menuitem" data-ga="file">${FI.up}<span>Fajl</span></button>`) +
-      (pg || F
+      (pg || F || !hubSpace
         ? ""
         : `<div class="nm-sep"></div><button type="button" role="menuitemcheckbox" aria-checked="false" class="ga-pv" data-ga-pv>${I.lock}<span>Samo za mene</span><i class="ga-sw" aria-hidden="true"></i></button>`);
     document.body.appendChild(M);
@@ -9487,7 +9521,8 @@ window.SKNotes = function (X) {
     const b = amenu && e.target.closest("[data-ga]");
     if (!b || !amenu.contains(b)) return;
     const k = b.dataset.ga,
-      { pg, F, priv } = amenu;
+      { pg, F } = amenu,
+      priv = amenu.priv || (!pg && !F && !hubSpace);
     closeAdd();
     if (pg) {
       const p = noteOf(cur);
@@ -10265,5 +10300,5 @@ window.SKNotes = function (X) {
     t.style.setProperty("--my", e.clientY - r.top + "px");
   });
 
-  return { hub, open, sync, leave, flush, focusTop, hubOf };
+  return { hub, open, sync, leave, flush, focusTop, hubOf, fvSync };
 };

@@ -1,0 +1,435 @@
+/* Skeylo OS · PDF pregled i oznake (pdfed.js). Sve klase px-; sloj teksta PDF.js = .textLayer */
+@font-face {
+  font-family: "PxDejaVu";
+  src: url("/os-app/fonts/DejaVuSans.woff2") format("woff2");
+  font-display: swap;
+}
+.gfv-st.k-pdf {
+  padding: 0 16px 16px;
+  place-items: stretch;
+}
+.px {
+  --px-ink: #1a1512;
+  position: relative;
+  width: min(1180px, 100%);
+  height: 100%;
+  min-height: 0;
+  margin: 0 auto;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 8px;
+}
+/* traka alata: staklena, kao u Preview-u */
+.px-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+  border-radius: 16px;
+  background: rgba(28, 22, 18, 0.82);
+  border: 1px solid var(--line);
+  -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  backdrop-filter: blur(16px) saturate(1.4);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.px-bar::-webkit-scrollbar {
+  display: none;
+}
+.px-g {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+.px-r {
+  margin-left: auto;
+}
+.px-pal {
+  padding: 0 6px;
+  gap: 6px;
+  border-left: 1px solid var(--line);
+}
+.px-b {
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  color: var(--cream);
+  background: transparent;
+  border: 0;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition:
+    background 0.15s,
+    color 0.15s,
+    transform 0.12s;
+}
+.px-b svg {
+  width: 19px;
+  height: 19px;
+}
+.px-b:hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+.px-b:active {
+  transform: scale(0.94);
+}
+.px-b.on {
+  background: var(--orange);
+  color: #1a0f05;
+}
+.px-b:disabled {
+  opacity: 0.32;
+  pointer-events: none;
+}
+.px-b.danger {
+  color: #ff6b6b;
+}
+.px-c {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 0;
+  background: var(--c);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.25);
+  cursor: pointer;
+  flex: none;
+  transition: transform 0.12s;
+}
+.px-c:hover {
+  transform: scale(1.12);
+}
+.px-c.on {
+  box-shadow:
+    0 0 0 2px #1c1612,
+    0 0 0 4px var(--cream);
+}
+.px-z {
+  min-width: 54px;
+  height: 32px;
+  border-radius: 9px;
+  border: 0;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--cream);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.px-pn {
+  color: var(--muted);
+  font-size: 13px;
+  padding: 0 6px;
+  white-space: nowrap;
+}
+.px-sep {
+  width: 1px;
+  height: 22px;
+  background: var(--line);
+  margin: 0 4px;
+  flex: none;
+}
+/* strane */
+.px-sc {
+  position: relative;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: 14px;
+  outline: none;
+  -webkit-overflow-scrolling: touch;
+}
+.px-pages {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+  padding: 8px 8px 40px;
+  min-width: min-content;
+}
+.px-load {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  padding: 80px 20px;
+  color: var(--muted);
+}
+.px-pg {
+  --user-unit: 1;
+  --total-scale-factor: calc(var(--scale-factor) * var(--user-unit));
+  --scale-round-x: 1px;
+  --scale-round-y: 1px;
+  position: relative;
+  flex: none;
+  background: #fff;
+  border-radius: 3px;
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.3),
+    0 18px 50px -20px rgba(0, 0, 0, 0.8);
+  overflow: hidden;
+}
+.px-pg > canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.px-no {
+  position: absolute;
+  right: 8px;
+  bottom: 6px;
+  font-size: 11px;
+  color: rgba(0, 0, 0, 0.32);
+  pointer-events: none;
+}
+/* PDF.js sloj teksta (iz pdf_viewer.css, samo ono što treba) */
+.px .textLayer {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  opacity: 1;
+  line-height: 1;
+  text-align: initial;
+  -webkit-text-size-adjust: none;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  caret-color: CanvasText;
+  z-index: 1;
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+}
+.px .textLayer :is(span, br) {
+  color: transparent;
+  position: absolute;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.px .textLayer > :not(.markedContent),
+.px .textLayer .markedContent span:not(.markedContent) {
+  z-index: 1;
+  --font-height: 0;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  --scale-x: 1;
+  --rotate: 0deg;
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x))
+    scale(var(--min-font-size-inv));
+}
+.px .textLayer .markedContent {
+  display: contents;
+}
+.px .textLayer ::selection {
+  background: rgba(10, 132, 255, 0.28);
+  color: transparent;
+}
+.px .textLayer br::selection {
+  background: transparent;
+}
+.px .textLayer .endOfContent {
+  display: block;
+  position: absolute;
+  inset: 100% 0 0;
+  z-index: 0;
+  cursor: default;
+  user-select: none;
+}
+.px .textLayer.selecting .endOfContent {
+  top: 0;
+}
+/* oznake */
+.px-mk {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 2;
+  pointer-events: none;
+  mix-blend-mode: multiply;
+  overflow: visible;
+}
+.px-mk .hl rect,
+.px-mk .live-hl {
+  opacity: 0.5;
+}
+.px-mk .hit {
+  fill: transparent;
+  stroke: transparent;
+}
+.px-mk .on .hit {
+  fill: rgba(10, 132, 255, 0.08);
+  stroke: rgba(10, 132, 255, 0.85);
+  stroke-width: 1;
+  stroke-dasharray: 3 2;
+}
+.px-mk .hl.on rect {
+  opacity: 0.75;
+}
+.px-mk .ink.on path:first-child {
+  filter: drop-shadow(0 0 1.5px rgba(10, 132, 255, 0.9));
+}
+.px-tl {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+.px .mt {
+  position: absolute;
+  pointer-events: auto;
+  font-family: "PxDejaVu", "DejaVu Sans", system-ui, sans-serif;
+  font-size: calc(var(--fs) * var(--scale-factor) * 1px);
+  line-height: 1.2;
+  white-space: pre;
+  cursor: default;
+  user-select: none;
+  border-radius: 2px;
+  outline: 1px dashed transparent;
+  outline-offset: 2px;
+}
+.px .mt.tx {
+  padding: 0;
+}
+.px .mt.fx {
+  background: var(--bg, #fff);
+  padding: 0 calc(1px * var(--scale-factor));
+}
+.px .mt:hover {
+  outline-color: rgba(10, 132, 255, 0.45);
+}
+.px .mt.on {
+  outline: 1.5px solid rgba(10, 132, 255, 0.9);
+}
+.px .mt.tx.on {
+  cursor: move;
+}
+.px .mt.editing {
+  min-width: calc(24px * var(--scale-factor));
+  min-height: calc(var(--fs) * 1.2px * var(--scale-factor));
+  outline: 1.5px solid #0a84ff;
+  cursor: text;
+  user-select: text;
+  -webkit-user-select: text;
+  caret-color: #0a84ff;
+  z-index: 4;
+}
+/* alati menjaju šta strana hvata */
+.px[data-tool="ink"] .px-pg,
+.px[data-tool="box"] .px-pg {
+  cursor: crosshair;
+  touch-action: none;
+}
+.px[data-tool="ink"] .textLayer,
+.px[data-tool="box"] .textLayer,
+.px[data-tool="tx"] .textLayer {
+  pointer-events: none;
+}
+.px[data-tool="tx"] .px-pg {
+  cursor: text;
+}
+.px[data-tool="fx"] .textLayer span {
+  cursor: pointer;
+  border-radius: 2px;
+}
+.px[data-tool="fx"] .textLayer span:hover {
+  background: rgba(10, 132, 255, 0.12);
+  outline: 1px solid rgba(10, 132, 255, 0.55);
+}
+.px[data-tool="hl"] .px-pg {
+  cursor: crosshair;
+}
+.px[data-tool="hl"] .textLayer span,
+.px[data-tool="ul"] .textLayer span,
+.px[data-tool="st"] .textLayer span {
+  cursor: text;
+}
+/* iskačuća traka: izbor teksta, izabrana oznaka, meni */
+.px-pop {
+  position: absolute;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 14px;
+  background: rgba(28, 22, 18, 0.94);
+  border: 1px solid var(--line);
+  box-shadow: 0 18px 40px -16px #000;
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  animation: px-pop 0.16s var(--ease, ease-out);
+}
+.px-pop[hidden] {
+  display: none;
+}
+@keyframes px-pop {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.97);
+  }
+}
+.px-menu {
+  display: grid;
+  min-width: 220px;
+}
+.px-menu > * {
+  display: block;
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: 9px;
+  border: 0;
+  background: transparent;
+  color: var(--cream);
+  font: inherit;
+  font-size: 14px;
+  text-decoration: none;
+  cursor: pointer;
+}
+.px-menu > *:hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+.px-menu .danger {
+  color: #ff6b6b;
+}
+@media (max-width: 760px) {
+  .gfv-st.k-pdf {
+    padding: 0 0 8px;
+  }
+  .px {
+    gap: 6px;
+  }
+  .px-bar {
+    border-radius: 0;
+    border-left: 0;
+    border-right: 0;
+    padding: 4px 6px;
+  }
+  .px-pn,
+  .px-z {
+    display: none;
+  }
+  .px-pages {
+    gap: 10px;
+    padding: 6px 0 90px;
+  }
+  .px-sc {
+    border-radius: 0;
+  }
+  .gfv-st.k-pdf ~ .gfv-nav {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .px-pop {
+    animation: none;
+  }
+}

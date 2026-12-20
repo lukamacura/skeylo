@@ -900,6 +900,7 @@
     if (!$("#tasks").hidden && !tBusy) renderTASKS();
     if (!$("#general").hidden) renderGEN();
     if (NT && !$("#gp").hidden) NT.sync();
+    if (NT && NT.fvSync && (!col || col === "files")) NT.fvSync();
     if (!$("#cplat").hidden) renderCP();
     if (!$("#cockpit").hidden && !edrag) renderCK();
     if (!$("#cal").hidden && !edrag) renderCalPage();
@@ -1731,6 +1732,88 @@
     $("#kfAct").innerHTML = "";
     $("#kfBody").innerHTML = kfHtml = html;
   }
+  /* General klijenta (prostor "k:{id}") kao folderi na vrhu foldera klijenta */
+  function kfGeneral(c, col, anim, next) {
+    const sp = "k:" + c.id,
+      inSp = (x) => (x.spaceId || null) === sp,
+      pages = S.notes.filter((x) => inSp(x) && !x.parentId),
+      files = (S.files || []).filter(inSp),
+      roots = S.noteFolders
+        .filter((f) => inSp(f) && !f.folderId && !f.pageId)
+        .sort((a, b) => (a.order || 0) - (b.order || 0));
+    const pl = (k, a, b, d) => pfPl(k, a, b, d);
+    const cntOf = (np, nf, nd) =>
+      [
+        nd ? nd + " " + pl(nd, "folder", "foldera", "foldera") : "",
+        np ? np + " " + pl(np, "stranica", "stranice", "stranica") : "",
+        nf ? nf + " " + pl(nf, "fajl", "fajla", "fajlova") : "",
+      ]
+        .filter(Boolean)
+        .join(" · ") || "prazan";
+    const recent = (list) =>
+      list
+        .slice()
+        .sort(
+          (a, b) =>
+            (b.updatedAt || b.createdAt || 0) -
+            (a.updatedAt || a.createdAt || 0),
+        )
+        .slice(0, 3);
+    /* sve u folderu (i dublje): broj stranica i fajlova za natpis */
+    const under = (fid) => {
+      const ids = new Set([fid]);
+      let grew = true;
+      while (grew) {
+        grew = false;
+        for (const f of S.noteFolders)
+          if (inSp(f) && !ids.has(f.id) && ids.has(f.folderId)) {
+            ids.add(f.id);
+            grew = true;
+          }
+      }
+      return {
+        p: pages.filter((x) => ids.has(x.folderId)),
+        f: files.filter((x) => ids.has(x.folderId)),
+        d: S.noteFolders.filter((f) => inSp(f) && f.folderId === fid).length,
+      };
+    };
+    const loose = pages.filter((x) => !x.folderId),
+      lf = files.filter((x) => !x.folderId),
+      all = pfFolder({
+        go: "mg-" + sp,
+        color: col,
+        i: next(),
+        name: "General",
+        cnt: cntOf(pages.length, files.length, roots.length),
+        cls: "pf-gen",
+        lead: `<span class="pf-pi" aria-hidden="true">${IC_PAGE}</span>`,
+        peeks: recent(loose.length ? loose : pages)
+          .map((p, k, a) =>
+            pfSheet(IC_PAGE, p.title || "Bez naslova", k, a.length),
+          )
+          .join(""),
+      });
+    void lf;
+    const fold = roots.map((F) => {
+      const u = under(F.id);
+      return pfFolder({
+        go: "mg-" + sp + "~" + F.id,
+        color: F.color || col,
+        i: next(),
+        name: F.name || "Folder",
+        cnt: cntOf(u.p.length, u.f.length, u.d),
+        extra: F.privateTo
+          ? `<span class="pf-lock" title="Samo za tebe" aria-hidden="true">${SV('<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>')}</span>`
+          : "",
+        peeks: recent(u.p)
+          .map((p, k, a) =>
+            pfSheet(IC_PAGE, p.title || "Bez naslova", k, a.length),
+          )
+          .join(""),
+      });
+    });
+    return all + fold.join("");
+  }
   function renderKF() {
     if ($("#kf").hidden) return;
     if (!S.ready) return kfState('<div class="state">Učitavam…</div>');
@@ -1771,8 +1854,9 @@
     const col = c.color || "#e1802c";
     let n = 0;
     const sec = anim ? "" : ' style="animation:none"';
-    /* Client Platform: fascikla na vrhu, iz nje vire njene stranice */
-    let html = "";
+    /* General klijenta na vrhu: fascikla sa svim stranicama i fajlovima, pa njeni folderi */
+    let top = kfGeneral(c, col, anim, () => n++);
+    /* Client Platform: fascikla u istom redu, iz nje vire njene stranice */
     if (!internal) {
       const pages = S.cpages
           .filter((p) => p.clientId === c.id)
@@ -1783,33 +1867,32 @@
           ),
         na = S.angles.filter((a) => a.clientId === c.id).length,
         pk = pages.slice(0, 3);
-      html += `<div class="fcfolders pf-grid${anim ? " enter" : ""}">${pfFolder(
-        {
-          go: "cp-" + c.id,
-          color: col,
-          i: n++,
-          name: "Client Platform",
-          cnt:
-            [
-              pages.length
-                ? pages.length +
-                  " " +
-                  pfPl(pages.length, "stranica", "stranice", "stranica")
-                : "",
-              na ? na + " " + pfPl(na, "ugao", "ugla", "uglova") : "",
-            ]
-              .filter(Boolean)
-              .join(" · ") || "prazan",
-          cls: "pf-plat",
-          lead: `<span class="pf-pi" aria-hidden="true">${IC.angle}</span>`,
-          peeks: pk
-            .map((p, k) =>
-              pfSheet(IC_PAGE, p.title || "Bez naziva", k, pk.length),
-            )
-            .join(""),
-        },
-      )}</div>`;
+      top += `${pfFolder({
+        go: "cp-" + c.id,
+        color: col,
+        i: n++,
+        name: "Client Platform",
+        cnt:
+          [
+            pages.length
+              ? pages.length +
+                " " +
+                pfPl(pages.length, "stranica", "stranice", "stranica")
+              : "",
+            na ? na + " " + pfPl(na, "ugao", "ugla", "uglova") : "",
+          ]
+            .filter(Boolean)
+            .join(" · ") || "prazan",
+        cls: "pf-plat",
+        lead: `<span class="pf-pi" aria-hidden="true">${IC.angle}</span>`,
+        peeks: pk
+          .map((p, k) =>
+            pfSheet(IC_PAGE, p.title || "Bez naziva", k, pk.length),
+          )
+          .join(""),
+      })}`;
     }
+    let html = `<div class="fcfolders pf-grid${anim ? " enter" : ""}">${top}</div>`;
     const qBtn = (g) =>
       `<button class="pf-q" type="button" data-go="q-${esc(g.q.id)}"><span>${esc(g.label)}</span>${IC.go}</button>`;
     /* prazni kvartali jedan do drugog staju u jedan red */
@@ -3236,11 +3319,14 @@
         ? `${n} ${n % 10 === 1 && n % 100 !== 11 ? "model" : "modela"} · kontakti i slike`
         : "Modeli za snimanja";
     }
+    /* Private: samo privatno u glavnom prostoru (timski sadržaj je u General-u klijenta) */
     const main = (x) => !x.spaceId,
-      pages = S.notes.filter((x) => main(x) && !x.privateTo).length,
-      files = (S.files || []).filter((x) => main(x) && !x.privateTo).length,
+      pages = S.notes.filter(
+        (x) => main(x) && x.privateTo && !x.parentId,
+      ).length,
+      files = (S.files || []).filter((x) => main(x) && x.privateTo).length,
       cols = S.noteFolders
-        .filter((x) => main(x) && !x.privateTo && !x.folderId && !x.pageId)
+        .filter((x) => main(x) && x.privateTo && !x.folderId && !x.pageId)
         .sort((a, b) => (a.order || 0) - (b.order || 0))
         .slice(0, 3)
         .map((f) => f.color || "#e1802c");
@@ -3269,9 +3355,14 @@
             ]
               .filter(Boolean)
               .join(" · ")
-          : "Stranice, folderi i fajlovi";
+          : "Samo tvoje stranice i fajlovi";
     }
   }
+  /* General klijenta: prostor "k:{id klijenta}" (stranice, folderi i fajlovi tima za klijenta) */
+  const kSpace = (sp) =>
+    sp && String(sp).startsWith("k:")
+      ? S.clients.find((c) => c.id === String(sp).slice(2)) || null
+      : null;
   let firstGen = true;
   function renderGEN() {
     if ($("#general").hidden) return;
@@ -3289,6 +3380,33 @@
       curHash = view.id ? "mg-" + view.id : "general";
       history.replaceState(null, "", "#" + curHash);
     }
+    /* view.id = "k:{klijent}": General klijenta (folder klijenta u Projektima) */
+    const kc = kSpace(view.id);
+    if (view.id && String(view.id).startsWith("k:")) {
+      $("#genH").hidden = true;
+      $("#genId").hidden = false;
+      $("#genBack").dataset.go = kc ? "k-" + kc.id : "projects";
+      $("#genBackLbl").textContent = kc ? kc.name : "Projekti";
+      applyTheme(kc ? kc.id : null);
+      $("#genId").style.setProperty("--c", (kc && kc.color) || "#e1802c");
+      const gh = kc
+        ? `${logo(kc, "lg-ic")}<div><h1><span class="w"><span>General</span></span></h1><div class="sub">${esc(kc.name)}</div></div>`
+        : "";
+      if ($("#genId").dataset.h !== gh) {
+        $("#genId").innerHTML = $("#genId").dataset.h = gh;
+        if (!anim && kc) $("#genId .w>span").style.animation = "none";
+      }
+      if (!S.ready)
+        $("#gpages").innerHTML = '<div class="state">Učitavam…</div>';
+      else if (!kc) {
+        $("#gpages").innerHTML =
+          '<div class="state"><b>Klijent ne postoji</b>Možda je obrisan.<button class="pill" data-go="projects">Nazad na projekte</button></div>';
+        return;
+      }
+      if (NT && S.ready) NT.hub(anim, view.id, view.fid);
+      return;
+    }
+    $("#genId").dataset.h = "";
     /* view.id = mesec/projekat: General tog projekta (#mg-{id}), bez Models kartice */
     const it = view.id && S.items.find((i) => i.id === view.id);
     const c =
@@ -11777,8 +11895,10 @@
       me: () => me,
       /* natpis za "nazad" i putanju: glavni General ili General projekta */
       spaceLabel: (sp) => {
+        const k = kSpace(sp);
+        if (k) return "General · " + (k.name || "Klijent");
         const it = sp && S.items.find((i) => i.id === sp);
-        return it ? "General · " + it.title : "General";
+        return it ? "General · " + it.title : sp ? "General" : "Private";
       },
       assets: () => ASSETS,
       scriptRendered: () => {

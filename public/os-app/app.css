@@ -15440,6 +15440,16 @@ button.qv-mo:hover .go {
   background: color-mix(in srgb, var(--fc) 30%, var(--ink));
   color: var(--cream);
 }
+.pf-lock {
+  margin-left: auto;
+  align-self: center;
+  color: var(--muted);
+  display: grid;
+}
+.pf-lock svg {
+  width: 16px;
+  height: 16px;
+}
 .pf-pi svg {
   width: 20px;
   height: 20px;

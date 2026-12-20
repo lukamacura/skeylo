@@ -27,6 +27,7 @@
 <link rel="stylesheet" href="/os-app/paper.css">
 <link rel="stylesheet" href="/os-app/kalendar.css">
 <link rel="stylesheet" href="/os-app/org.css">
+<link rel="stylesheet" href="/os-app/pdfed.css">
 <script src="/os-app/motion.js"></script>
 </head>
 <body>
@@ -173,8 +174,8 @@
     </button>
     <button class="card gencard" data-go="general" style="animation-delay:.9s">
       <span class="genfx" id="genFx" aria-hidden="true"></span>
-      <h2>General</h2>
-      <p class="gen-sub" id="genSub">Stranice, folderi i fajlovi</p>
+      <h2>Private</h2>
+      <p class="gen-sub" id="genSub">Samo tvoje stranice i fajlovi</p>
     </button>
     <button class="card gencard mdlcard" data-go="models" style="animation-delay:.92s">
       <span class="avstack" id="genAvs" aria-hidden="true"></span>
@@ -337,7 +338,7 @@
     <button class="me" data-logout title="Promeni osobu"><img class="meImg" alt=""><span class="meName"></span></button>
   </header>
   <div class="phead">
-    <h1 id="genH"><span class="w"><span>General</span></span></h1>
+    <h1 id="genH"><span class="w"><span>Private</span></span></h1>
     <div class="cm-id" id="genId" hidden></div>
     <div class="tl-actions">
       <label class="msearch"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><span class="sr">Pretraga</span><input id="gq" type="search" placeholder="Pretraži stranice i fajlove" autocomplete="off"></label>
@@ -721,6 +722,7 @@
 <script src="/os/env.js"></script>
 <script src="/os-app/media.js"></script>
 <script src="/os-app/os-db.js"></script>
+<script src="/os-app/pdfed.js"></script>
 <script src="/os-app/notes.js"></script>
 <script src="/os-app/fakture-doc.js"></script>
 <script src="/os-app/fakture.js"></script>

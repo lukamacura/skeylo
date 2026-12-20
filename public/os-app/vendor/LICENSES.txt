@@ -50,3 +50,7 @@ SOFTWARE.
 Skeylo OS: 720p verzija videa u pregledaču pri otpremanju (media.js, WebCodecs).
 Mozilla Public License 2.0, Copyright (c) Vanilagy. Izvorni kod, nepromenjen:
 https://github.com/Vanilagy/mediabunny · tekst licence: https://mozilla.org/MPL/2.0/
+
+pdfjs/ — PDF.js (pdfjs-dist 6.5.438), Mozilla Foundation, Apache License 2.0.
+https://github.com/mozilla/pdf.js · build/pdf.min.mjs, build/pdf.worker.min.mjs, standard_fonts/, cmaps/
+Used by pdfed.js (PDF pregled i oznake u General-u).
