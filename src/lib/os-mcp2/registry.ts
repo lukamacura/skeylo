@@ -2577,6 +2577,223 @@ const E_MEETING_NOTE: Entity = {
   },
 };
 
+/* ---------------- Daily/Weekly Organisation (org.js): lični taskovi ----------------
+   Jedan dokument = jedan task vlasnika: scope day (date = taj dan) ili week (date = ponedeljak).
+   Vidi ih samo vlasnik tokena (docs_read + os.org_guard), i samo kad mu je modul uključen:
+   calCfg/{slug}.features.organisation. Ista pravila kao u OS-u: prebacivanje na drugi datum
+   upisuje movedFrom i vraća status u open. */
+const ORG = {
+  on: new WeakMap<Ctx, Promise<boolean>>(),
+  all: new WeakMap<Ctx, Promise<Doc[]>>(),
+  next: new WeakMap<Ctx, Map<string, number>>(),
+};
+const addDaysStr = (d: string, n: number) =>
+  new Date(Date.parse(d + "T12:00:00Z") + n * 864e5).toISOString().slice(0, 10);
+const isoMonday = (d: string) =>
+  addDaysStr(d, -((new Date(d + "T12:00:00Z").getUTCDay() + 6) % 7));
+function orgOn(x: Ctx): Promise<boolean> {
+  let p = ORG.on.get(x);
+  if (!p) {
+    p = doc(x.sb, "calCfg", x.me.slug).then(
+      (c) => {
+        const f = (c?.d?.features || {}) as Data;
+        return f.organisation === true;
+      },
+      () => false,
+    );
+    ORG.on.set(x, p);
+  }
+  return p;
+}
+export function orgTasksOf(x: Ctx): Promise<Doc[]> {
+  let p = ORG.all.get(x);
+  if (!p) {
+    p = orgOn(x).then((on) =>
+      on
+        ? docs(x.sb, OS_COLS.orgTasks, (q) => q.eq("data->>owner", x.me.slug))
+        : [],
+    );
+    ORG.all.set(x, p);
+  }
+  return p;
+}
+/* skor i streak kao u OS-u (org.js): zatvoren dan = imao je task i nijedan nije ostao otvoren */
+export async function orgDayLine(x: Ctx): Promise<string> {
+  const all = (await orgTasksOf(x)).filter((t) => t.d.scope !== "week");
+  if (!all.length && !(await orgOn(x))) return "";
+  const byDay = new Map<string, Data[]>();
+  for (const t of all) {
+    const k = str(t.d.date);
+    if (!byDay.has(k)) byDay.set(k, []);
+    byDay.get(k)!.push(t.d);
+  }
+  const closed = (d: string) => {
+    const l = byDay.get(d) || [];
+    return (
+      l.length > 0 &&
+      l.every((t) => t.status === "done" || t.status === "missed")
+    );
+  };
+  const t = today();
+  let n = closed(t) ? 1 : 0;
+  for (
+    let d = addDaysStr(t, -1), g = 0;
+    g < 2000 && closed(d);
+    g++, d = addDaysStr(d, -1)
+  )
+    n++;
+  const l = byDay.get(t) || [];
+  const c = (s: string) => l.filter((q) => (q.status || "open") === s).length;
+  return `Moj dan: ${c("done")}/${l.length} urađeno, ${c("missed")} propušten, ${c("open")} otvoren; streak ${n}`;
+}
+const orgStatus = (v: unknown): Data => {
+  const s = fold(v);
+  const st = ["open", "done", "missed"].find((k) => k === s);
+  if (!st) bad("status: open, done or missed.");
+  return {
+    status: st,
+    doneAt: st === "done" ? Date.now() : null,
+    missedAt: st === "missed" ? Date.now() : null,
+  };
+};
+async function orgEndOrder(x: Ctx, scope: string, date: string) {
+  let m = ORG.next.get(x);
+  if (!m) ORG.next.set(x, (m = new Map()));
+  const k = scope + ":" + date;
+  if (!m.has(k)) {
+    const l = (await orgTasksOf(x)).filter(
+      (t) => str(t.d.scope || "day") === scope && str(t.d.date) === date,
+    );
+    m.set(
+      k,
+      l.reduce((a, t) => Math.max(a, num(t.d.order)), 0),
+    );
+  }
+  const o = m.get(k)! + 1000;
+  m.set(k, o);
+  return o;
+}
+const E_ORG_TASK: Entity = {
+  name: "org_task",
+  col: OS_COLS.orgTasks,
+  title: "title",
+  list: ["id", "date", "scope", "title", "status", "note"],
+  ops: "cud",
+  desc: "my Daily/Weekly Organisation task (only the token owner's own; empty when the module is off for them). scope day = a task for that date; scope week = a weekly goal, date = Monday of that week",
+  sort: (a, b) =>
+    str(a.d.date).localeCompare(str(b.d.date)) ||
+    (a.d.scope === "week" ? 0 : 1) - (b.d.scope === "week" ? 0 : 1) ||
+    num(a.d.order) - num(b.d.order) ||
+    num(a.d.createdAt) - num(b.d.createdAt),
+  fields: [
+    {
+      k: "scope",
+      t: "enum",
+      vals: ["day", "week"],
+      w: 1,
+      note: "default day",
+      get: (d) => str(d.scope) || "day",
+    },
+    {
+      k: "date",
+      t: "date",
+      w: 1,
+      req: 1,
+      note: "the day; for scope week any date in the week (stored as its Monday). where also takes this_week, next_week, last_week",
+    },
+    { k: "title", t: "str", w: 1, req: 1 },
+    {
+      k: "status",
+      t: "enum",
+      vals: ["open", "done", "missed"],
+      w: 1,
+      note: "default open",
+      get: (d) => str(d.status) || "open",
+      set: (v) => orgStatus(v),
+    },
+    { k: "note", t: "str", w: 1, note: 'reason, shown as "(bolestan)"' },
+    {
+      k: "position",
+      t: "num",
+      w: 1,
+      db: "order",
+      note: "order in its list; new tasks go to the end",
+    },
+    {
+      k: "person",
+      t: "person",
+      db: "owner",
+      note: 'always the token owner; where {person: "me"}',
+    },
+    { k: "moved_from", t: "date", db: "movedFrom" },
+    { k: "done_at", t: "stamp", db: "doneAt" },
+    { k: "missed_at", t: "stamp", db: "missedAt" },
+    fCreated,
+    fUpdated,
+  ],
+  load: async (x, pre) => {
+    const all = await orgTasksOf(x);
+    return (pre.ids ? all.filter((d) => pre.ids!.includes(d.id)) : all).map(
+      (d) => ({ ...d, d: { ...d.d, __col: OS_COLS.orgTasks } }),
+    );
+  },
+  async create(x, w, id) {
+    if (!(await orgOn(x)))
+      bad("Daily/Weekly Organisation is not enabled for you.");
+    const d = { ...w.data };
+    const scope = str(d.scope) || "day";
+    const date = scope === "week" ? isoMonday(str(d.date)) : str(d.date);
+    const st = d.status ? d : orgStatus("open");
+    return [
+      {
+        op: "set",
+        col: OS_COLS.orgTasks,
+        id,
+        data: {
+          owner: x.me.slug,
+          privateTo: x.me.slug,
+          scope,
+          date,
+          title: str(d.title),
+          note: str(d.note),
+          status: st.status,
+          order:
+            typeof d.order === "number"
+              ? d.order
+              : await orgEndOrder(x, scope, date),
+          doneAt: st.doneAt ?? null,
+          missedAt: st.missedAt ?? null,
+          movedFrom: null,
+          createdAt: Date.now(),
+          ...stampOf(x),
+        },
+      },
+    ];
+  },
+  async update(x, w, cur) {
+    const p = { ...w.data };
+    const scope = str(p.scope || cur.d.scope) || "day";
+    if ("date" in p || "scope" in p) {
+      const raw = str("date" in p ? p.date : cur.d.date);
+      const date = scope === "week" ? isoMonday(raw) : raw;
+      p.date = date;
+      if (date !== str(cur.d.date)) {
+        p.movedFrom = str(cur.d.date);
+        if (!("status" in p)) Object.assign(p, orgStatus("open"));
+        if (!("order" in p)) p.order = await orgEndOrder(x, scope, date);
+      }
+    }
+    return [
+      {
+        op: "patch",
+        col: OS_COLS.orgTasks,
+        id: cur.id,
+        data: { ...p, ...stampOf(x) },
+      },
+    ];
+  },
+};
+
 const E_CLIENT_PAGE: Entity = {
   name: "client_page",
   col: OS_COLS.cpages,
@@ -2766,6 +2983,7 @@ export const ENTITIES: Entity[] = [
   E_GOAL,
   E_MEETING,
   E_MEETING_NOTE,
+  E_ORG_TASK,
   E_CLIENT_PAGE,
   E_LEAD,
   E_MODEL,
@@ -2802,6 +3020,7 @@ export const WRITABLE_COLS = [
   "leads",
   "meetings",
   "meetingNotes",
+  "orgTasks",
 ] as const;
 
 export function entityOf(name: unknown): Entity {

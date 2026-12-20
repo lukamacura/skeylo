@@ -20,7 +20,7 @@ import {
   type Change,
 } from "./engine";
 import { MAX_DEFAULT, MAX_MAX, MAX_MIN } from "./parts";
-import { ENTITIES, entityOf, type Entity } from "./registry";
+import { ENTITIES, entityOf, orgDayLine, type Entity } from "./registry";
 import { addDays, arr, bad, compact, num, sid, str, today } from "./util";
 
 const S = (description?: string, extra: Data = {}) => ({
@@ -181,7 +181,8 @@ export const WRITE_TOOLS = new Set([
 
 async function overview(x: Ctx): Promise<Data> {
   const day = today();
-  const [clients, tasks, cm, ccm, sch] = await Promise.all([
+  const [myDay, clients, tasks, cm, ccm, sch] = await Promise.all([
+    orgDayLine(x).catch(() => ""), // Daily Organisation: samo kad je uključen za osobu
     x.clients(),
     docs(x.sb, OS_COLS.tasks, (q) => q.eq("data->>done", "false")),
     docs(x.sb, OS_COLS.comments, (q) => q.eq("data->>resolved", "false")),
@@ -263,6 +264,7 @@ async function overview(x: Ctx): Promise<Data> {
   return {
     date: day,
     me: x.me.name,
+    ...(myDay ? { my_day: myDay } : {}),
     ...(mine.length
       ? {
           tasks: {
@@ -816,6 +818,11 @@ HOW WORK IS ORGANIZED
   conclusion get meeting_note set. os_update meeting {status: "closed"}
   carries notes without a conclusion to the next meeting. Notes never go
   to Telegram, and the client never sees meetings.
+- org_task is the caller's own Daily/Weekly Organisation (only some people
+  have it; nobody else ever sees them). scope day = a task for a date,
+  scope week = a weekly goal (date = Monday). Status open, done or missed
+  (missed may have a note, the reason). Use date "today", "this_week" or
+  "next_week"; os_create takes a whole week's plan in one call.
 - Script pipeline (status id, then name):
   ${pipe}.
 - The client portal shows scripts (title, status, text), client comments,

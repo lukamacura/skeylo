@@ -33,9 +33,19 @@ export function createDb(opt = {}) {
   let depth = 0;
   const today = () => C.msToDate(Date.now(), TZ);
   const all = (col) => [...docs.values()].filter((d) => d.col === col).map((d) => ({ id: d.id, ...d.data }));
-  const visible = (me, d) => !(["notes", "noteFolders", "files", "cal"].includes(d.col) && d.data.privateTo && d.data.privateTo !== me);
+  const visible = (me, d) => !(["notes", "noteFolders", "files", "cal", "orgTasks"].includes(d.col) && d.data.privateTo && d.data.privateTo !== me);
 
   function guard(me, op, col, id, data, old) {
+    // os.org_guard (docs/organisation/organisation.sql): isto pravilo vlasnika kao kalendar
+    if (col === "orgTasks" && depth === 0 && me) {
+      if (old && old.data.owner !== me) throw new PgErr("42501", "not_granted");
+      if (op === "delete") return data;
+      data = { ...data };
+      if (!data.owner) data.owner = me;
+      if (data.owner !== me) throw new PgErr("42501", "not_granted");
+      data.privateTo = me;
+      return data;
+    }
     if (!["cal", "calBusy", "calConflicts", "calCfg"].includes(col) || depth > 0 || !me) return data;
     if (col === "calBusy" || col === "calConflicts") throw new PgErr("42501", "not_granted");
     if (col === "calCfg") {
@@ -285,6 +295,10 @@ class Query {
     this.lim = n;
     return this;
   }
+  maybeSingle() {
+    this.one = true;
+    return this;
+  }
   then(res, rej) {
     return Promise.resolve().then(() => this.run()).then(res, rej);
   }
@@ -321,7 +335,7 @@ class Query {
         return o;
       });
     }
-    return { data: rows, error: null };
+    return { data: this.one ? (rows[0] ?? null) : rows, error: null };
   }
 }
 for (const op of ["eq", "in", "gt", "gte", "lt", "lte", "like"])

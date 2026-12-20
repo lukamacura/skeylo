@@ -118,11 +118,24 @@ function dateToken(a: unknown): { from: string; to: string } | string {
   if (s === "yesterday" || s === "juce") return addDays(t, -1);
   if (s === "overdue") return { from: "0000-00-00", to: addDays(t, -1) };
   if (s === "week") return { from: t, to: addDays(t, 7) };
+  /* kalendarska nedelja od ponedeljka (Europe/Belgrade) */
+  const wk = /^(this|next|last)_?week$|^(ova|sledeca|prosla)_?nedelja$/.exec(s);
+  if (wk) {
+    const k = wk[1] || wk[2];
+    const mon = addDays(t, -((new Date(t + "T12:00:00Z").getUTCDay() + 6) % 7));
+    const m =
+      k === "next" || k === "sledeca"
+        ? addDays(mon, 7)
+        : k === "last" || k === "prosla"
+          ? addDays(mon, -7)
+          : mon;
+    return { from: m, to: addDays(m, 6) };
+  }
   if (s === "") return "";
   if (/^\d{4}-\d{2}$/.test(s)) return { from: s + "-01", to: s + "-31" };
   if (!DATE.test(s))
     bad(
-      `Date '${str(a)}': use YYYY-MM-DD, YYYY-MM, today, tomorrow, week or overdue.`,
+      `Date '${str(a)}': use YYYY-MM-DD, YYYY-MM, today, tomorrow, yesterday, this_week, next_week, last_week, week or overdue.`,
     );
   return s;
 }

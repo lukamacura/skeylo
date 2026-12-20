@@ -39,16 +39,16 @@ const nextConfig: NextConfig = {
         destination: "/neto/:path*",
         permanent: false,
       },
-      // Filipov raspored (iPhone widget, WhatsApp poruke): za sada stranice u General-u.
-      // Kad stigne modul Daily/Weekly, isti linkovi vode na #daily i #weekly.
+      // Filipov raspored (iPhone widget, WhatsApp poruke): modul Daily/Weekly Organisation (org.js).
+      // ?w= i ?d= idu kroz (/os?w=next#weekly); app.js ih na startu prebaci u hash.
       {
         source: "/os/daily",
-        destination: "/os#g-isHS6Cc45t0nJR9mIhAj",
+        destination: "/os#daily",
         permanent: false,
       },
       {
         source: "/os/weekly",
-        destination: "/os#g-lbHNGYvKHLonr12nHtFm",
+        destination: "/os#weekly",
         permanent: false,
       },
     ];

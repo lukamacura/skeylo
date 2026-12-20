@@ -6878,7 +6878,7 @@ window.SKNotes = function (X) {
   });
   function openHref(h) {
     if (!h) return;
-    if (/^#g-/.test(h)) X.nav(h.slice(1));
+    if (/^#(g-|daily|weekly)/.test(h)) X.nav(h.slice(1));
     else window.open(h, "_blank", "noopener");
   }
 

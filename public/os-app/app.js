@@ -14,6 +14,26 @@
     const d = parseFloat(el.style.animationDelay);
     if (d > 0) el.style.animationDelay = adl(d) + "s";
   });
+  /* /os/daily?w=… i /os/weekly?d=… (next.config) stižu kao /os?w=…#daily: query ide u hash
+     (#daily~w=…~d=…), da ostane kroz prijavu i da ga ruta čita */
+  (() => {
+    const h = location.hash.slice(1),
+      q = new URLSearchParams(location.search);
+    if (!/^(daily|weekly)$/.test(h) || !(q.has("w") || q.has("d"))) return;
+    let x = h;
+    const w = q.get("w"),
+      d = q.get("d");
+    if (w && /^(next|\d{4}-\d{2}-\d{2})$/.test(w)) x += "~w=" + w;
+    if (d && /^\d{4}-\d{2}-\d{2}$/.test(d)) x += "~d=" + d;
+    q.delete("w");
+    q.delete("d");
+    const rest = q.toString();
+    history.replaceState(
+      null,
+      "",
+      location.pathname + (rest ? "?" + rest : "") + "#" + x,
+    );
+  })();
   // Pozadina Start kartice po osobi (Filip: podrazumevana iz index.html)
   const START_BG = {
     luka: "/os-app/img/start_luka.webp",
@@ -377,6 +397,8 @@
     calBusy: [], // tuđe obaveze bez detalja
     calConflicts: [],
     calCfg: [],
+    orgTasks: [], // Daily/Weekly Organisation (org.js), vidi samo vlasnik
+    got: {}, // kolekcije koje su stigle (org.js čeka calCfg i orgTasks)
     fresh: new Set(),
   };
   let NT = null; // General stranice (notes.js)
@@ -385,6 +407,7 @@
   let GL = null; // Top Goals (goals.js)
   let KL = null; // Kalendar (kalendar.js + calcore.js)
   let MTG = null; // Utorak sastanci (meetings.js + meetcore.js)
+  let OG = null; // Daily/Weekly Organisation (org.js)
   const QS = window.SKQuarters; // kvartali: veza mesec → kvartal (quarters.js)
   FALLBACK.entities = [];
   FALLBACK.dayItems = [];
@@ -776,7 +799,7 @@
     } catch (e) {
       ASSETS = null;
     }
-    const got = {};
+    const got = S.got;
     const sub = (col) =>
       DB.collection(col)
         .orderBy("order")
@@ -854,9 +877,11 @@
     sub("calBusy");
     sub("calConflicts");
     sub("calCfg");
+    sub("orgTasks"); // Daily/Weekly Organisation: van S.ready
   })();
   function refresh(col) {
     if (!$("#pm").hidden) renderPM();
+    if (!$("#kf").hidden) renderKF();
     if (!$("#mh").hidden) renderMH();
     if (!$("#qv").hidden && !tBusy) renderQV();
     if (MTG && !$("#mt").hidden) MTG.refresh();
@@ -893,6 +918,11 @@
     }
     if (GL) GL.refresh();
     if (KL) KL.refresh();
+    if (OG) {
+      /* org.js crta samo ono što se promenilo; čeka calCfg i orgTasks pa sam nastavi rutu */
+      if (!$("#org").hidden && !OG.allowed()) nav("");
+      else OG.refresh();
+    }
     if (!$("#lm").hidden && !ldrag) renderLM();
     if (!$("#ld").hidden) renderLD();
     if (!$("#rv").hidden) renderRV();
@@ -923,9 +953,11 @@
     "tasks",
     "goals",
     "pm",
+    "kf",
     "mh",
     "qv",
     "mt",
+    "org",
     "fin",
     "money",
     "fak",
@@ -992,6 +1024,8 @@
     const fakH =
       h === "fakture" || h.startsWith("fakture~") || h.startsWith("fak-");
     if (FK && view.name === "fak" && !fakH) FK.leave();
+    if (OG && view.name === "org" && !/^(daily|weekly)(~|$)/.test(h))
+      OG.leave();
     if (
       FN &&
       view.name === "money" &&
@@ -1010,7 +1044,18 @@
       view = { name: "pm" };
       show("pm");
       firstPM = true;
+      pmHtml = "";
       renderPM();
+    } else if (h.startsWith("k-")) {
+      /* k-{klijent}: folder klijenta sa mesecima */
+      const id = h.slice(2);
+      if (view.name !== "kf" || view.id !== id || $("#kf").hidden) {
+        firstKF = true;
+        kfHtml = "";
+      }
+      view = { name: "kf", id };
+      show("kf");
+      renderKF();
     } else if (h === "general" || h.startsWith("general~")) {
       /* general, general~{folder} */
       applyTheme(null);
@@ -1061,6 +1106,17 @@
       show("tasks");
       firstTasks = true;
       renderTASKS();
+    } else if (OG && /^(daily|weekly)(~|$)/.test(h) && OG.allowed()) {
+      /* org.js: #daily, #weekly (~w=YYYY-MM-DD|next, ~d=YYYY-MM-DD); "wait" dok stižu podaci */
+      applyTheme(null);
+      if ($("#org").hidden) show("org");
+      view = { name: "org" };
+      document
+        .querySelectorAll("[data-ogtab]")
+        .forEach((a) =>
+          a.classList.toggle("on", h.startsWith(a.dataset.ogtab)),
+        );
+      OG.route(h);
     } else if (h === "goals") {
       /* goals.js: Top Goals */
       applyTheme(null);
@@ -1188,6 +1244,11 @@
       firstANG = true;
       renderANG();
     } else {
+      /* #daily/#weekly kad modul nije uključen za osobu: nazad na /os */
+      if (/^(daily|weekly)(~|$)/.test(h)) {
+        history.replaceState(null, "", location.pathname + location.search);
+        curHash = "";
+      }
       applyTheme(null);
       view = { name: "dash" };
       show("dash");
@@ -1196,6 +1257,7 @@
       updateGenAvs();
       updLeadCard();
       if (GL) GL.dash();
+      if (OG) OG.dash();
       if (FK) FK.warm(); // oznaka "kasni" na kartici Fakture
     }
   }
@@ -1466,95 +1528,327 @@
   }
 
   /* ---------------- project manager ---------------- */
-  /* redovi kolone klijenta: kvartal je grupa svojih meseci (quarters.js), a mesec sa kvartalom
-     ne stoji sam. Klijent bez kvartala ima redosled po order-u, kao ranije. */
-  function pmEntries(items) {
-    const list = items.filter((i) => i.type !== "platform");
-    const byOrder = (a, b) => (a.order || 0) - (b.order || 0);
-    if (!QS || !list.some(QS.isQ))
-      return list.sort(byOrder).map((it) => ({ it }));
-    const dated = (i) => QS.isQ(i) || QS.isM(i);
-    const top = list.filter((i) => !(QS.isM(i) && QS.parentOf(list, i)));
-    return [
-      ...top.filter((i) => !dated(i)).sort(byOrder),
-      ...top
-        .filter(dated)
-        .sort((a, b) => QS.ym(a) - QS.ym(b) || (QS.isQ(a) ? -1 : 1)),
-    ].map((it) =>
-      QS.isQ(it) ? { it, months: QS.monthsOf(list, it) } : { it },
-    );
+  let firstPM = true,
+    pmHtml = "";
+  /* ---------------- projekti kao folderi ----------------
+     #projects: fascikla po klijentu (boja klijenta). #k-{klijent}: meseci kao fascikle, grupisani
+     po kvartalu (naslov vodi na pregled kvartala) ili po godini; ciklusi su na dnu. Grupa u kojoj
+     je tekući mesec i sve posle nje idu prve, starije godine ispod. Mesec ostaje kontejner. */
+  const IC_CAL = SV(
+    '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+  );
+  const pfPl = (n, a, b, c) =>
+    n % 10 === 1 && n % 100 !== 11
+      ? a
+      : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14)
+        ? b
+        : c;
+  const pfMonths = (n) => n + " " + pfPl(n, "mesec", "meseca", "meseci");
+  /* list koji viri iz fascikle */
+  const pfSheet = (icon, title, k, n) =>
+    `<span class="gsh" style="--k:${k};--n:${n}"><span class="gsh-i">${icon}</span><b>${esc(title)}</b><i></i><i></i><i></i></span>`;
+  function pfFolder({ go, color, i, peeks, name, cnt, lead, cls, extra }) {
+    return `<button class="fcf${cls ? " " + cls : ""}" type="button" data-go="${esc(go)}" style="--fc:${esc(color)};--i:${i}" aria-label="${esc(name)}, ${esc(cnt)}">
+      <span class="fcf-back" aria-hidden="true"></span>
+      <span class="fcf-th" aria-hidden="true">${peeks}</span>
+      <span class="fcf-front">${lead || ""}<span class="fcf-tx"><span class="fcf-n">${esc(name)}</span><span class="fcf-c">${esc(cnt)}</span></span>${extra || ""}</span>
+    </button>`;
   }
-  /* otvorena grupa: kako ju je ostavila ova osoba, inače kvartal sa tekućim mesecom ili prvi
-     sledeći kvartal tog klijenta */
-  const PQ_KEY = "skeylo-os-pq";
-  let pqOpen = {};
-  try {
-    pqOpen = JSON.parse(localStorage.getItem(PQ_KEY) || "{}") || {};
-  } catch (e) {}
-  function pqIsOpen(q, items) {
-    if (q.id in pqOpen) return !!pqOpen[q.id];
-    const d = new Date(),
-      k = d.getFullYear() * 12 + d.getMonth();
-    const next = items
-      .filter((i) => QS.isQ(i) && QS.ym(i) + 2 >= k)
-      .sort((a, b) => QS.ym(a) - QS.ym(b))[0];
-    return !!next && next.id === q.id;
+  const pfPeriods = (items) =>
+    items.filter((i) => i.type !== "platform" && i.type !== "quarter");
+  /* do tri perioda koja vire iz fascikle klijenta: tekući mesec i sledeći (ili poslednji) */
+  function pfNear(items, cur) {
+    const ms = items
+      .filter((i) => QS.isM(i))
+      .sort((a, b) => QS.ym(a) - QS.ym(b));
+    if (!ms.length)
+      return pfPeriods(items)
+        .sort((a, b) => (a.order || 0) - (b.order || 0))
+        .slice(-3);
+    const k = Math.max(0, cur ? ms.indexOf(cur) : ms.length - 1);
+    const s = Math.max(0, Math.min(k, ms.length - 3));
+    return ms.slice(s, s + 3);
   }
-  const PQ_CHEV = SV('<path d="m9 6 6 6-6 6"/>', 2.4);
-  let firstPM = true;
+  function clientFolder(c, i) {
+    const items = S.items.filter((x) => x.clientId === c.id);
+    const list = pfPeriods(items);
+    const internal = c.kind === "internal";
+    const cur = internal ? null : currentMonthItem(items);
+    const nm = list.filter((x) => x.type === "month").length;
+    const near = pfNear(items, cur);
+    const cnt = !list.length
+      ? "prazan"
+      : internal
+        ? list.length +
+          " " +
+          pfPl(list.length, "projekat", "projekta", "projekata")
+        : [cur ? cur.title : "", nm ? pfMonths(nm) : ""]
+            .filter(Boolean)
+            .join(" · ") ||
+          list.length + " " + pfPl(list.length, "period", "perioda", "perioda");
+    return pfFolder({
+      go: "k-" + c.id,
+      color: c.color || "#e1802c",
+      i,
+      name: c.name,
+      cnt,
+      cls: "pf-c" + (S.fresh.has(c.id) ? " got" : ""),
+      lead: logo(c, "pf-lg"),
+      peeks: near
+        .map((x, k) =>
+          pfSheet(
+            internal ? IC.box : IC_CAL,
+            QS.isM(x) ? MONTHS[x.month - 1] : x.title,
+            k,
+            near.length,
+          ),
+        )
+        .join(""),
+    });
+  }
   function renderPM() {
     if ($("#pm").hidden) return;
     const root = $("#clients");
     if (!S.ready) {
-      root.innerHTML = '<div class="state">Učitavam projekte…</div>';
+      root.innerHTML = pmHtml = '<div class="state">Učitavam projekte…</div>';
       return;
     }
     if (!S.clients.length) {
-      root.innerHTML =
-        '<div class="state"><b>Još nema klijenata</b>Dodaj prvog klijenta i otvori mu mesec.<button class="pill solid" data-add-client>Novi klijent</button></div>';
+      root.innerHTML = pmHtml =
+        '<div class="state"><b>Još nema klijenata</b><button class="pill solid" data-add-client>Novi klijent</button></div>';
       return;
     }
     const anim = firstPM;
     firstPM = false;
-    const d = (v) =>
-      anim ? ` style="animation-delay:${adl(v)}s"` : ' style="animation:none"';
-    const sl = root.scrollLeft;
-    root.innerHTML = S.clients
-      .map((c, ci) => {
-        const items = S.items.filter((i) => i.clientId === c.id);
-        const list = items.filter(
-          (i) => i.type !== "platform" && i.type !== "quarter",
-        );
-        const cur = currentMonthItem(items);
-        const addLbl = c.kind === "internal" ? "Novi projekat" : "Novi mesec";
-        let n = 0;
-        const rowHTML = (it, cls = "") => {
-          const fresh = S.fresh.has(it.id);
-          return `<button class="row${cls}${it === cur ? " current" : ""}${fresh ? " new" : ""}" data-item="${esc(it.id)}"${fresh ? "" : d(0.2 + ci * 0.1 + n++ * 0.05)}>${logo(c, "ri")}<span class="tt">${esc(it.title)}</span>${it === cur ? '<span class="dot"></span>' : ""}${IC.go}</button>`;
-        };
-        /* kvartal: red koji vodi na pregled kvartala + strelica koja otvara njegove mesece */
-        const qHTML = ({ it: q, months }) => {
-          const open = pqIsOpen(q, items);
-          const fresh = S.fresh.has(q.id);
-          const hide = months.includes(cur) && !open;
-          /* kvartal bez meseci je običan red (nema šta da se otvori) */
-          if (!months.length)
-            return `<div class="pq${fresh ? " new" : ""}" data-pq="${esc(q.id)}"${fresh ? "" : d(0.2 + ci * 0.1 + n++ * 0.05)}><button class="row" data-item="${esc(q.id)}" style="animation:none">${logo(c, "ri")}<span class="tt">${esc(q.title)}</span>${IC.go}</button></div>`;
-          return `<div class="pq${open ? " open" : ""}${fresh ? " new" : ""}" data-pq="${esc(q.id)}"${fresh ? "" : d(0.2 + ci * 0.1 + n++ * 0.05)}><div class="pq-h"><button class="row pq-row${hide ? " current" : ""}" data-item="${esc(q.id)}" style="animation:none">${logo(c, "ri")}<span class="tt">${esc(q.title)}</span><span class="pq-n">${months.length}</span></button><button type="button" class="pq-tog" data-pqt="${esc(q.id)}" aria-expanded="${open}" aria-label="${open ? "Sakrij mesece" : "Prikaži mesece"}">${PQ_CHEV}</button></div><div class="pq-ms"><div class="pq-in">${months.map((m) => rowHTML(m, " pq-m")).join("")}</div></div></div>`;
-        };
-        const rows = pmEntries(items)
-          .map((e) => (e.months ? qHTML(e) : rowHTML(e.it)))
-          .join("");
-        return `<section class="col" style="--c:${esc(c.color || "#e1802c")};${anim ? `animation-delay:${adl(0.05 + ci * 0.1)}s` : "animation:none"}">
-      <div class="col-h"><button class="cplat" data-plat="${esc(c.id)}" title="Client Platform">${logo(c, "lg-ic")}<h2>${esc(c.name)}</h2></button><span class="n">${list.length}</span><button class="plus" data-add="${esc(c.id)}" aria-label="${addLbl}">${IC.plus}</button></div>
-      <div class="rows">${rows || `<div class="tnone">Klikni + gore da dodaš ${c.kind === "internal" ? "projekat" : "mesec"}</div>`}</div>
-      ${c.kind === "internal" ? "" : `<div class="cfoot"><button class="cdel clogo" data-clogo="${esc(c.id)}">${SV('<rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/>')}${logoOf(c) ? "Promeni logo" : "Dodaj logo"}</button><button class="cdel" data-cdel="${esc(c.id)}">${SV('<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>')}Obriši klijenta</button></div>`}
-    </section>`;
-      })
-      .join("");
-    root.scrollLeft = sl;
+    const html = `<div class="fcfolders pf-grid${anim ? " enter" : ""}">${S.clients.map(clientFolder).join("")}</div>`;
+    /* isti sadržaj se ne crta ponovo (hover i animacija ostaju) */
+    if (!anim && html.replace(" enter", "") === pmHtml.replace(" enter", ""))
+      return;
+    root.innerHTML = pmHtml = html;
   }
   $("#clients").addEventListener("click", (e) => {
+    if (e.target.closest("[data-add-client]")) openSheet("client");
+  });
+  $("#addClient").onclick = () => openSheet("client");
+
+  /* grupe meseci u folderu klijenta */
+  function kfGroups(c, items) {
+    const list = items.filter((i) => i.type !== "platform");
+    const G = new Map();
+    const grp = (k, g) =>
+      G.get(k) || (G.set(k, { k, its: [], ...g }), G.get(k));
+    for (const q of list.filter(QS.isQ))
+      grp(q.id, { q, label: q.title, start: QS.ym(q), end: QS.ym(q) + 2 });
+    for (const it of list) {
+      if (QS.isQ(it)) continue;
+      if (QS.isM(it)) {
+        const p = QS.parentOf(list, it);
+        (p
+          ? G.get(p.id)
+          : grp("y" + it.year, {
+              label: String(it.year),
+              start: +it.year * 12,
+              end: +it.year * 12 + 11,
+            })
+        ).its.push(it);
+      } else if (it.type === "cycle")
+        grp("cyc", { label: "Ciklusi", arch: true }).its.push(it);
+      else
+        grp("etc", {
+          label: c.kind === "internal" ? "" : "Ostalo",
+          top: true,
+        }).its.push(it);
+    }
+    const all = [...G.values()];
+    for (const g of all)
+      g.its.sort((a, b) =>
+        QS.isM(a) && QS.isM(b)
+          ? QS.ym(a) - QS.ym(b)
+          : (a.order || 0) - (b.order || 0),
+      );
+    const dated = all
+      .filter((g) => !g.top && !g.arch)
+      .sort((a, b) => a.start - b.start || (a.q ? -1 : 1));
+    const cur = currentMonthItem(items);
+    const cg = dated.find((g) => g.its.includes(cur));
+    const past = cg ? dated.filter((g) => g.end < cg.start).reverse() : [];
+    return [
+      ...all.filter((g) => g.top),
+      ...dated.filter((g) => !past.includes(g)),
+      ...past,
+      ...all.filter((g) => g.arch),
+    ];
+  }
+  function monthFolder(it, c, i, cur) {
+    const L = creativesOf(it.id),
+      sc = S.scripts
+        .filter((s) => s.monthId === it.id)
+        .sort(
+          (a, b) =>
+            (b.updatedAt || b.order || 0) - (a.updatedAt || a.order || 0),
+        );
+    const ph = L.slice(-3).map(fcPoster).filter(Boolean).reverse();
+    const peeks = [
+      ...ph.map((src) => ({ src })),
+      ...sc.slice(0, 3 - ph.length).map((s) => ({ s })),
+    ];
+    const cnt =
+      [
+        sc.length
+          ? sc.length + " " + pfPl(sc.length, "skripta", "skripte", "skripti")
+          : "",
+        L.length ? L.length + " " + fcWord(L.length) : "",
+      ]
+        .filter(Boolean)
+        .join(" · ") || "prazan";
+    return pfFolder({
+      go: "m-" + it.id,
+      color: c.color || "#e1802c",
+      i,
+      name: it.title,
+      cnt,
+      cls:
+        "pf-m" +
+        (it === cur ? " pf-cur" : "") +
+        (S.fresh.has(it.id) ? " got" : ""),
+      extra:
+        it === cur
+          ? '<span class="pf-now" aria-label="Tekući mesec"></span>'
+          : "",
+      peeks: peeks
+        .map((p, k) =>
+          p.src
+            ? `<img class="gsh-ph" src="${esc(p.src)}" alt="" loading="lazy" decoding="async" draggable="false" style="--k:${k};--n:${peeks.length}">`
+            : pfSheet(IC_PAGE, p.s.title || "Bez naslova", k, peeks.length),
+        )
+        .join(""),
+    });
+  }
+  let firstKF = true,
+    kfHtml = "";
+  function kfState(html) {
+    $("#kfId").innerHTML = "";
+    $("#kfAct").innerHTML = "";
+    $("#kfBody").innerHTML = kfHtml = html;
+  }
+  function renderKF() {
+    if ($("#kf").hidden) return;
+    if (!S.ready) return kfState('<div class="state">Učitavam…</div>');
+    const c = S.clients.find((x) => x.id === view.id);
+    if (!c)
+      return kfState(
+        '<div class="state"><b>Klijent ne postoji</b>Možda je obrisan.<button class="pill" data-go="projects">Nazad na projekte</button></div>',
+      );
+    applyTheme(c.id);
+    const anim = firstKF;
+    firstKF = false;
+    const internal = c.kind === "internal";
+    const items = S.items.filter((x) => x.clientId === c.id);
+    const groups = kfGroups(c, items);
+    const cur = internal ? null : currentMonthItem(items);
+    const nm = items.filter((x) => x.type === "month").length,
+      nq = items.filter(QS.isQ).length,
+      np = pfPeriods(items).length;
+    const sub = internal
+      ? np + " " + pfPl(np, "projekat", "projekta", "projekata")
+      : [
+          pfMonths(nm),
+          nq ? nq + " " + pfPl(nq, "kvartal", "kvartala", "kvartala") : "",
+        ]
+          .filter(Boolean)
+          .join(" · ");
+    const head = idHTML({ title: c.name }, c, sub);
+    const hid = $("#kfId");
+    hid.style.setProperty("--c", c.color || "#e1802c");
+    if (anim || hid.dataset.c !== c.id || hid.dataset.h !== head) {
+      hid.innerHTML = head;
+      hid.dataset.c = c.id;
+      hid.dataset.h = head;
+      if (!anim) $("#kfId .w>span").style.animation = "none";
+    }
+    const act = `<button class="pill solid" data-kfadd>${IC.plus}${internal ? "Novi projekat" : "Novi mesec"}</button>`;
+    if ($("#kfAct").innerHTML !== act) $("#kfAct").innerHTML = act;
+    const col = c.color || "#e1802c";
+    let n = 0;
+    const sec = anim ? "" : ' style="animation:none"';
+    /* Client Platform: fascikla na vrhu, iz nje vire njene stranice */
+    let html = "";
+    if (!internal) {
+      const pages = S.cpages
+          .filter((p) => p.clientId === c.id)
+          .sort(
+            (a, b) =>
+              (b.updatedAt || b.createdAt || 0) -
+              (a.updatedAt || a.createdAt || 0),
+          ),
+        na = S.angles.filter((a) => a.clientId === c.id).length,
+        pk = pages.slice(0, 3);
+      html += `<div class="fcfolders pf-grid${anim ? " enter" : ""}">${pfFolder(
+        {
+          go: "cp-" + c.id,
+          color: col,
+          i: n++,
+          name: "Client Platform",
+          cnt:
+            [
+              pages.length
+                ? pages.length +
+                  " " +
+                  pfPl(pages.length, "stranica", "stranice", "stranica")
+                : "",
+              na ? na + " " + pfPl(na, "ugao", "ugla", "uglova") : "",
+            ]
+              .filter(Boolean)
+              .join(" · ") || "prazan",
+          cls: "pf-plat",
+          lead: `<span class="pf-pi" aria-hidden="true">${IC.angle}</span>`,
+          peeks: pk
+            .map((p, k) =>
+              pfSheet(IC_PAGE, p.title || "Bez naziva", k, pk.length),
+            )
+            .join(""),
+        },
+      )}</div>`;
+    }
+    const qBtn = (g) =>
+      `<button class="pf-q" type="button" data-go="q-${esc(g.q.id)}"><span>${esc(g.label)}</span>${IC.go}</button>`;
+    /* prazni kvartali jedan do drugog staju u jedan red */
+    let empty = [];
+    const flush = () => {
+      if (empty.length)
+        html += `<div class="fcsec pf-sec pf-empty"${sec}>${empty.map(qBtn).join("")}<i></i></div>`;
+      empty = [];
+    };
+    for (const g of groups) {
+      if (g.q && !g.its.length) {
+        empty.push(g);
+        continue;
+      }
+      flush();
+      const label = g.q
+        ? qBtn(g)
+        : g.label
+          ? `<span class="pf-y">${esc(g.label)}</span>`
+          : "";
+      const k = g.its.length,
+        num = g.arch
+          ? k + " " + pfPl(k, "ciklus", "ciklusa", "ciklusa")
+          : QS.isM(g.its[0])
+            ? pfMonths(k)
+            : String(k);
+      if (label)
+        html += `<div class="fcsec pf-sec"${sec}>${label}<i></i><span class="pf-n">${esc(num)}</span></div>`;
+      html += `<div class="fcfolders pf-grid${anim ? " enter" : ""}">${g.its.map((it) => monthFolder(it, c, n++, cur)).join("")}</div>`;
+    }
+    flush();
+    if (!internal)
+      html += `<div class="cfoot pf-foot"${sec}><button class="cdel clogo" data-clogo="${esc(c.id)}">${SV('<rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/>')}${logoOf(c) ? "Promeni logo" : "Dodaj logo"}</button><button class="cdel" data-cdel="${esc(c.id)}">${SV('<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>')}Obriši klijenta</button></div>`;
+    const strip = (s) =>
+      s.replace(/ enter"/g, '"').replace(/ style="animation:none"/g, "");
+    if (!anim && strip(html) === strip(kfHtml)) return;
+    $("#kfBody").innerHTML = kfHtml = html;
+  }
+  $("#kf").addEventListener("click", (e) => {
     const cd = e.target.closest("[data-cdel]");
     if (cd) {
       const c = S.clients.find((x) => x.id === cd.dataset.cdel);
@@ -1567,50 +1861,21 @@
       if (c) openSheet("logo", c);
       return;
     }
-    const pl = e.target.closest("[data-plat]");
-    if (pl) {
-      nav("cp-" + pl.dataset.plat);
-      return;
-    }
-    const tg = e.target.closest("[data-pqt]");
-    if (tg) {
-      const box = tg.closest(".pq"),
-        open = !box.classList.contains("open");
-      pqOpen[tg.dataset.pqt] = open;
-      try {
-        localStorage.setItem(PQ_KEY, JSON.stringify(pqOpen));
-      } catch (err) {}
-      box.classList.toggle("open", open);
-      tg.setAttribute("aria-expanded", open);
-      tg.setAttribute("aria-label", open ? "Sakrij mesece" : "Prikaži mesece");
-      box
-        .querySelector(".pq-row")
-        .classList.toggle(
-          "current",
-          !open && !!box.querySelector(".pq-m.current"),
-        );
-      return;
-    }
-    const add = e.target.closest("[data-add]");
-    if (add) {
-      const c = S.clients.find((x) => x.id === add.dataset.add);
+    if (e.target.closest("[data-kfadd]")) {
+      const c = S.clients.find((x) => x.id === view.id);
       if (c) c.kind === "internal" ? openSheet("project", c) : addMonth(c);
-      return;
-    }
-    if (e.target.closest("[data-add-client]")) {
-      openSheet("client");
-      return;
-    }
-    const t = e.target.closest("[data-item]");
-    if (t) {
-      const it = S.items.find((x) => x.id === t.dataset.item);
-      if (!it) return;
-      if (it.type === "platform") toast("Client Platform stiže uskoro");
-      else nav((it.type === "quarter" ? "q-" : "m-") + it.id);
     }
   });
-  $("#addClient").onclick = () => openSheet("client");
-  dragScroll($("#clients"));
+  /* „nazad“ iz meseca, kvartala i Client Platform-a vodi u folder klijenta */
+  function setBack(sel, c) {
+    const b = $(sel);
+    if (!b) return;
+    const go = c && c.id ? "k-" + c.id : "projects",
+      t = c && c.name ? c.name : "Projekti";
+    if (b.dataset.go !== go) b.dataset.go = go;
+    const s = b.querySelector("span");
+    if (s && s.textContent !== t) s.textContent = t;
+  }
 
   async function create(col, data, label) {
     try {
@@ -1698,6 +1963,7 @@
       color: "#e1802c",
     };
     applyTheme(c.id);
+    setBack("#mhBack", c);
     const anim = firstMH;
     firstMH = false;
     $("#mhId").style.setProperty("--c", c.color || "#e1802c");
@@ -1777,6 +2043,7 @@
       color: "#e1802c",
     };
     applyTheme(c.id);
+    setBack("#qvBack", c);
     const tab = QV_TABS.includes(view.tab) ? view.tab : "plan";
     const anim = firstQV,
       animBody = anim || qvTabAnim;
@@ -2629,6 +2896,7 @@
       return;
     }
     applyTheme(c.id);
+    setBack("#cpBack", c);
     const anim = firstCP;
     firstCP = false;
     $("#cpId").style.setProperty("--c", c.color || "#e1802c");
@@ -7457,6 +7725,7 @@
         }
         btn.disabled = false;
         closeSheet();
+        if (view.name === "kf" && view.id === c.id) nav("projects");
         firstPM = true;
         refresh();
         toast(`${c.name} obrisan`);
@@ -10325,7 +10594,9 @@
   }
 
   /* ---- CLOSED: molten gold + rising embers ---- */
+  let lwinCid = null;
   function lWin(l) {
+    lwinCid = l.clientId || null;
     const o = $("#lwin");
     $("#lwinName").textContent = l.name || "";
     o.hidden = false;
@@ -10399,7 +10670,7 @@
     if (e.target.id === "lwin" || e.target.closest("#lwinOk")) closeLWin();
     if (e.target.closest("#lwinGo")) {
       closeLWin();
-      nav("projects");
+      nav(lwinCid ? "k-" + lwinCid : "projects");
     }
   });
   document.addEventListener("keydown", (e) => {
@@ -11599,6 +11870,9 @@
       openTaskDetail: (id) => openTaskDetail(id),
       toggleTask: (id, btn) => toggleTask(id, btn),
     });
+  /* ---------------- Daily/Weekly Organisation (org.js) ---------------- */
+  if (window.SKOrg)
+    OG = window.SKOrg({ S, api, esc, toast, errMsg, nav, me: () => me });
   /* ---------------- Kalendar (kalendar.js) ---------------- */
   if (window.SKKal)
     KL = window.SKKal({

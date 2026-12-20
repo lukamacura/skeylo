@@ -14697,92 +14697,7 @@ html.ed-print #edBody > .nb.ed-shot .tb-c {
 }
 
 /* ---------------- kvartali (quarters.js) ----------------
-   Projekti: kvartal je red sa strelicom koja otvara njegove mesece (.pq).
    #qv: kvartalni pregled sa tabovima Plan, Ciljevi, Taskovi, Meseci. */
-.pq {
-  position: relative;
-  animation: rowIn 0.55s var(--ease) backwards;
-}
-.pq.new {
-  animation: rowPop 0.8s var(--spring) backwards;
-}
-.pq-h {
-  position: relative;
-}
-.pq-row {
-  padding-right: 60px;
-}
-.pq-n {
-  flex: none;
-  min-width: 26px;
-  height: 26px;
-  padding: 0 8px;
-  border-radius: 9px;
-  display: grid;
-  place-items: center;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--c);
-  background: color-mix(in srgb, var(--c) 14%, transparent);
-}
-.pq-tog {
-  position: absolute;
-  right: 8px;
-  top: 50%;
-  width: 42px;
-  height: 42px;
-  margin-top: -21px;
-  border-radius: 13px;
-  display: grid;
-  place-items: center;
-  color: var(--c);
-  transition: background 0.2s;
-}
-.pq-tog svg {
-  width: 20px;
-  height: 20px;
-  transition: transform 0.35s var(--ease);
-}
-.pq-tog:hover {
-  background: color-mix(in srgb, var(--c) 16%, transparent);
-}
-.pq.open .pq-tog svg {
-  transform: rotate(90deg);
-}
-.pq-ms {
-  display: grid;
-  grid-template-rows: 0fr;
-  transition: grid-template-rows 0.35s var(--ease);
-}
-.pq.open .pq-ms {
-  grid-template-rows: 1fr;
-}
-.pq-in {
-  position: relative;
-  min-height: 0;
-  overflow: hidden;
-  display: grid;
-  padding-left: 22px;
-}
-.pq-in::before {
-  content: "";
-  position: absolute;
-  left: 10px;
-  top: 8px;
-  bottom: 26px;
-  width: 2px;
-  border-radius: 2px;
-  background: color-mix(in srgb, var(--c) 30%, transparent);
-}
-.pq-in > .row {
-  margin-top: 8px;
-  min-height: 54px;
-}
-.pq:not(.open) .pq-in > .row {
-  visibility: hidden;
-  transition: visibility 0s 0.35s;
-}
-
 /* kvartalni pregled */
 .qv-act {
   display: flex;
@@ -15456,5 +15371,178 @@ button.qv-mo:hover .go {
   }
   .mtg-row .mtg-rm {
     display: none;
+  }
+}
+
+/* ---------- Projekti kao folderi (2026-12-19) ----------
+   #projects: fascikla po klijentu (.pf-c, boja klijenta). #kf (k-{klijent}): Client Platform
+   i meseci kao fascikle, grupisani po kvartalu (.pf-q vodi na pregled kvartala) ili godini.
+   Fascikla je ista kao u General-u i Final Creatives (.fcf u ovom fajlu, .gsh u notes.css). */
+.pf-root {
+  padding-bottom: 40px;
+}
+.pf-grid {
+  margin-bottom: 30px;
+}
+.pf-lg {
+  --c: var(--fc);
+  width: 40px;
+  height: 40px;
+  flex: none;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--fc) 22%, var(--ink));
+  color: var(--fc);
+  font-family: var(--f-display);
+  font-weight: 800;
+  font-size: 18px;
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--cream) 22%, transparent);
+}
+.pf-lg img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.pf-lg.sk img {
+  width: 18px;
+  height: auto;
+  object-fit: contain;
+}
+.fcf .fcf-front .fcf-tx {
+  flex: 1;
+}
+/* tekući mesec: tačka koja kuca i tanak obod */
+.pf-now {
+  --c: var(--cream);
+  width: 10px;
+  height: 10px;
+  margin: 0 2px 6px 0;
+  flex: none;
+  border-radius: 50%;
+  background: var(--cream);
+  animation: beat 2.2s infinite;
+}
+.pf-cur .fcf-front {
+  box-shadow:
+    0 0 0 1.5px color-mix(in srgb, var(--fc) 70%, var(--cream) 30%) inset,
+    0 -12px 26px -16px rgba(0, 0, 0, 0.75),
+    0 18px 34px -22px #000;
+}
+.pf-pi {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--fc) 30%, var(--ink));
+  color: var(--cream);
+}
+.pf-pi svg {
+  width: 20px;
+  height: 20px;
+}
+/* naslov grupe: kvartal (dugme) ili godina */
+.pf-sec {
+  margin-top: 6px;
+  animation: fcIn 0.7s var(--ease) both;
+}
+.pf-sec.pf-empty {
+  margin-bottom: 14px;
+}
+.pf-sec {
+  text-transform: none;
+  letter-spacing: 0;
+}
+.pf-q,
+.pf-y {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--cream);
+  font-family: var(--f-display);
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+.pf-empty {
+  gap: 26px;
+  flex-wrap: wrap;
+}
+.pf-empty i {
+  min-width: 40px;
+}
+.pf-empty .pf-q {
+  font-size: 15px;
+}
+.pf-q {
+  margin: -8px -12px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  transition:
+    background 0.2s,
+    color 0.2s;
+}
+.pf-q .go {
+  width: 15px;
+  height: 15px;
+  transition: transform 0.35s var(--spring);
+}
+.pf-empty .pf-q {
+  color: var(--muted);
+}
+@media (hover: hover) and (pointer: fine) {
+  .pf-q:hover {
+    background: color-mix(in srgb, var(--cream) 6%, transparent);
+    color: var(--cream);
+  }
+  .pf-q:hover .go {
+    transform: translateX(4px);
+  }
+}
+.pf-q:focus-visible {
+  outline: 2px solid var(--orange);
+  outline-offset: 2px;
+}
+.pf-n {
+  font-weight: 500;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.pf-foot {
+  max-width: 420px;
+  margin: 26px auto 40px;
+}
+.kf-act {
+  display: flex;
+  gap: 10px;
+}
+.pf-grid .fcf-c {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (max-width: 860px) {
+  .pf-lg,
+  .pf-pi,
+  .pf-empty i {
+    display: none;
+  }
+  .pf-empty {
+    gap: 10px 22px;
+  }
+  .pf-now {
+    width: 8px;
+    height: 8px;
+    margin-bottom: 4px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pf-now {
+    animation: none;
   }
 }

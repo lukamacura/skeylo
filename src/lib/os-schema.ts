@@ -108,6 +108,7 @@ export const OS_COLS = {
   leads: "leads", // prodajni leadovi Skeylo-a (kontakti ne idu kroz MCP)
   meetings: "meetings", // sastanci sa klijentom (ILS: utorkom u 18h); klijent ih ne vidi
   meetingNotes: "meetingNotes", // note-ovi za sastanak (autor: član tima ili "karter")
+  orgTasks: "orgTasks", // Daily/Weekly Organisation: lični taskovi, vidi ih samo vlasnik (privateTo)
 } as const;
 
 /* Ove kolekcije MCP nikad ne čita ni piše. */
