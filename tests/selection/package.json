@@ -1,0 +1,11 @@
+{
+  "private": true,
+  "type": "module",
+  "description": "Selekcija i editor OS-a u Playwright-u (WebKit iPhone, WebKit i Chromium desktop). Odvojeno od aplikacije, ne ide u deploy.",
+  "scripts": {
+    "test": "node edit.mjs all && ROOT=edBody node edit.mjs all && node desk.mjs both && node repro.mjs"
+  },
+  "dependencies": {
+    "playwright": "1.66.1"
+  }
+}

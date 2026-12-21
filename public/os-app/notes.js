@@ -1428,13 +1428,21 @@ window.SKNotes = function (X) {
     },
   };
   let H = HOSTS.page,
-    SP = false, // tekst označen preko više blokova (vidi spanOn)
     root = H.root,
     titleEl = H.title;
   const onRoot = (type, fn, opt) =>
     [HOSTS.page.root, HOSTS.script.root].forEach((r) =>
       r.addEventListener(type, fn, opt),
     );
+  /* Ceo dokument je JEDAN contenteditable (root); blokovi (.nb-t) su običan tekst u njemu, a
+     dugmad, oznake lista, slike i tabele su contenteditable="false" ostrva (ćelije tabele su
+     svoji editori unutar ostrva). Zato selekcija prirodno prelazi preko blokova u oba smera,
+     mišem i hvatačima na telefonu, bez ijedne programske izmene selekcije dok traje gest.
+     Događaji tastature i unosa stižu na root; blok u kome se piše dolazi iz selekcije (curT). */
+  [HOSTS.page.root, HOSTS.script.root].forEach((r) => {
+    r.contentEditable = "true";
+    r.spellcheck = false;
+  });
   const isScript = () => H === HOSTS.script;
   const live = () => !$(H.screen).hidden && !root.hidden;
   const docOf = (id) => (S[H.col] || []).find((n) => n.id === id);
@@ -1450,15 +1458,6 @@ window.SKNotes = function (X) {
     callout: "Napomena…",
     code: "Kod",
   };
-  const PT = (() => {
-    try {
-      const d = document.createElement("div");
-      d.contentEditable = "plaintext-only";
-      return d.contentEditable === "plaintext-only";
-    } catch (e) {
-      return false;
-    }
-  })();
   const isNb = (n) => !!n && n.nodeType === 1 && n.classList.contains("nb");
   const blocks = () => [...root.children].filter(isNb);
   const tOf = (el) => (el ? el.querySelector(":scope > .nb-t") : null);
@@ -1466,6 +1465,41 @@ window.SKNotes = function (X) {
     const e = n && (n.nodeType === 1 ? n : n.parentElement);
     const b = e && e.closest(".nb");
     return b && b.parentElement === root ? b : null;
+  }
+  /* tekstualni deo bloka (.nb-t) u kome je tačka n, ako je u ovom editoru */
+  const tAt = (n) => {
+    const e = n && (n.nodeType === 1 ? n : n.parentElement);
+    return e && root.contains(e) ? e.closest(".nb-t") : null;
+  };
+  /* .nb-t u kome su kursor ili cela selekcija, dok editor ima fokus; inače null */
+  function curT() {
+    const s = getSelection();
+    if (!s.rangeCount || document.activeElement !== root) return null;
+    const a = tAt(s.anchorNode);
+    return a && a === tAt(s.focusNode) ? a : null;
+  }
+  /* .nb-t za događaj tastature, unosa ili lepljenja: stižu na root, pa blok daje selekcija */
+  const evT = (e) => (e.target === root ? curT() : null);
+  /* selekcija koja prelazi granicu tekstualnog bloka (više blokova, ili tekst i slika/tabela) */
+  function multi() {
+    const s = getSelection();
+    if (!s.rangeCount || s.isCollapsed) return false;
+    const an = s.anchorNode,
+      fn = s.focusNode;
+    if (!root.contains(an) || !root.contains(fn)) return false;
+    const c = cellOf(an);
+    if (c && c === cellOf(fn)) return false;
+    const a = tAt(an);
+    return !a || a !== tAt(fn);
+  }
+  /* fokus na editor samo ako ga već nema, i nikad sa skrolom */
+  function edFocus() {
+    if (document.activeElement !== root) root.focus({ preventScroll: true });
+  }
+  /* fokus za tekst bloka (root) ili ćeliju tabele (svoj editor) */
+  function focusT(t) {
+    if (!t.classList.contains("tb-c")) return edFocus();
+    if (document.activeElement !== t) t.focus({ preventScroll: true });
   }
   const lvl = (el) => +el.dataset.l || 0;
   function setLevel(el, l) {
@@ -1486,9 +1520,9 @@ window.SKNotes = function (X) {
     if (t === "callout")
       h += `<button type="button" class="nb-ci" tabindex="-1" aria-label="Promeni ikonicu napomene">${emo(b.i || "💡")}</button>`;
     if (t === "code")
-      h += `<div class="nb-cbar" contenteditable="false"><button type="button" class="nb-copy" tabindex="-1">${I.copy}<span>Kopiraj</span></button></div><pre class="nb-t" contenteditable="${PT ? "plaintext-only" : "true"}" spellcheck="false" data-ph="${PH.code}"></pre>`;
+      h += `<div class="nb-cbar" contenteditable="false"><button type="button" class="nb-copy" tabindex="-1">${I.copy}<span>Kopiraj</span></button></div><pre class="nb-t" spellcheck="false" data-ph="${PH.code}"></pre>`;
     else if (TEXTY.has(t))
-      h += `<div class="nb-t" contenteditable="true" spellcheck="false" data-ph="${PH[t]}"></div>`;
+      h += `<div class="nb-t" spellcheck="false" data-ph="${PH[t]}"></div>`;
     else if (t === "hr") h += `<div class="nb-x nb-hr"><hr></div>`;
     else if (t === "img")
       h += `<figure class="nb-x nb-img">${b.src ? `<span class="nb-iw"${b.w ? ` style="width:${b.w}%"` : ""}><img src="${esc(SM.prev(b.src))}" decoding="async" alt="${esc(b.alt || "")}" loading="lazy" draggable="false"><span class="nb-rz" aria-hidden="true" title="Prevuci za veličinu · dupli klik vraća original"></span></span>` : `<span class="nb-up">Otpremam sliku…</span>`}</figure>`;
@@ -1503,6 +1537,9 @@ window.SKNotes = function (X) {
     else if (t === "tbl")
       h += `<div class="nb-tbl" contenteditable="false">${tbHtml(b)}</div>`;
     el.innerHTML = h;
+    /* sve osim teksta je ostrvo u editoru: kursor i kucanje ne ulaze u dugmad, oznake i slike */
+    for (const c of el.children)
+      if (!c.classList.contains("nb-t")) c.contentEditable = "false";
     if (t === "tbl") tbSum(el);
     if (t === "todo") {
       el.dataset.c = b.c ? "1" : "0";
@@ -1826,7 +1863,7 @@ window.SKNotes = function (X) {
       return;
     }
     clearSel();
-    t.focus({ preventScroll: true });
+    focusT(t);
     setCaret(t, off);
     keepVisible(t);
   }
@@ -1855,7 +1892,7 @@ window.SKNotes = function (X) {
   function caretToX(el, x, top) {
     const t = tOf(el);
     el.scrollIntoView({ block: "nearest" });
-    t.focus({ preventScroll: true });
+    focusT(t);
     const b = textBox(t),
       half = Math.min(b.lh, b.bottom - b.top) / 2;
     const y = top ? b.top + half : b.bottom - half;
@@ -1905,7 +1942,10 @@ window.SKNotes = function (X) {
   function caretPos() {
     const bs = blocks();
     if (sel.length) return { sel: sel.map((e) => bs.indexOf(e)) };
-    const a = SP ? getSelection().anchorNode : document.activeElement,
+    const a =
+        document.activeElement === root
+          ? getSelection().anchorNode
+          : document.activeElement,
       el = a && root.contains(a) && blockOf(a);
     if (!el) return null;
     const c = el.dataset.t === "tbl" && cellOf(a);
@@ -3337,7 +3377,7 @@ window.SKNotes = function (X) {
   function convert(el, t, extra = {}) {
     const b = readBlock(el),
       tt = tOf(el),
-      off = tt && tt.contains(document.activeElement) ? caretOff(tt) : -1;
+      off = tt && curT() === tt ? caretOff(tt) : -1;
     let x = b.x || "";
     if (t === "code" && b.t !== "code")
       x = tt ? tt.textContent.replace(/​/g, "") : "";
@@ -4022,7 +4062,7 @@ window.SKNotes = function (X) {
     r.setStart(node, off);
     r.setEnd(node, Math.min(node.nodeValue.length, off + 1 + q.length));
     r.deleteContents();
-    t.focus({ preventScroll: true });
+    focusT(t);
     if (isEmpty(t)) {
       t.replaceChildren();
       setCaret(t, 0);
@@ -4372,7 +4412,6 @@ window.SKNotes = function (X) {
   /* ---------------- block selection ---------------- */
   let sel = [];
   function selectBlocks(els) {
-    spanOff();
     clearSel();
     sel = els.filter(Boolean);
     if (!sel.length) return;
@@ -4531,6 +4570,7 @@ window.SKNotes = function (X) {
   let DG = null;
   const dropLine = document.createElement("div");
   dropLine.className = "nb-drop";
+  dropLine.contentEditable = "false";
   function dragBegin() {
     DG.moved = true;
     if (!sel.includes(DG.el)) selectBlocks([DG.el]);
@@ -5659,7 +5699,7 @@ window.SKNotes = function (X) {
   });
 
   onRoot("keydown", (e) => {
-    if (SP || e.isComposing || e.keyCode === 229) return;
+    if (e.isComposing || e.keyCode === 229) return;
     const c = e.target.closest && e.target.closest(".tb-c");
     if (!c || !root.contains(c)) return;
     if (SL && slashKey(e)) return;
@@ -5767,7 +5807,7 @@ window.SKNotes = function (X) {
   });
   /* telefon: Enter i novi red stižu samo kao beforeinput */
   onRoot("beforeinput", (e) => {
-    if (SP || e.defaultPrevented) return;
+    if (e.defaultPrevented) return;
     const c = e.target.closest && e.target.closest(".tb-c");
     if (!c || !root.contains(c)) return;
     const it = e.inputType;
@@ -5812,7 +5852,6 @@ window.SKNotes = function (X) {
     if (p.r >= 0 && kindAt(el, p.c) === "num") tbSum(el);
   });
   onRoot("paste", (e) => {
-    if (SP) return;
     const c = e.target.closest && e.target.closest(".tb-c"),
       cd = e.clipboardData;
     if (!c || !cd || !root.contains(c)) return;
@@ -5959,48 +5998,9 @@ window.SKNotes = function (X) {
   });
 
   /* ---------------- tekst preko više blokova ----------------
-     svaki blok je zaseban contenteditable i browser ne pušta selekciju van njega;
-     kad selekcija pređe u drugi blok, ceo root privremeno postaje jedan editor
-     (SP), pa rade obično označavanje, kopiranje i bold preko više redova */
-  let DS = null,
-    justSel = false;
-  function spanOn(an, ao, fn, fo) {
-    if (!SP) {
-      SP = true;
-      root.contentEditable = "true";
-      root.classList.add("span");
-      root.focus({ preventScroll: true });
-    }
-    getSelection().setBaseAndExtent(an, ao, fn, fo);
-  }
-  function spanOff() {
-    if (!SP) return;
-    SP = false;
-    root.removeAttribute("contenteditable");
-    root.classList.remove("span");
-  }
-  const tAt = (n) => {
-    const e = n && (n.nodeType === 1 ? n : n.parentElement);
-    return e && root.contains(e) ? e.closest(".nb-t") : null;
-  };
-  /* izlaz iz SP kad je selekcija opet u jednom bloku */
-  function spanCheck(force) {
-    if (!SP || DS) return;
-    const s = getSelection();
-    if (!s.rangeCount || !root.contains(s.anchorNode)) return spanOff();
-    const t = tAt(s.anchorNode);
-    /* na telefonu tek na tap (click), da fokus ne zatvori tastaturu */
-    if (t !== tAt(s.focusNode) || (touch() && !force)) return;
-    const an = s.anchorNode,
-      ao = s.anchorOffset,
-      fn = s.focusNode,
-      fo = s.focusOffset;
-    spanOff();
-    if (t) {
-      t.focus({ preventScroll: true });
-      s.setBaseAndExtent(an, ao, fn, fo);
-    } else if (s.isCollapsed && tOf(blockOf(an))) focusBlock(blockOf(an), 0); // kursor na oznaci liste
-  }
+     root je jedan editor (vidi curT/multi gore), pa browser sam vodi selekciju preko blokova;
+     ovde je samo ono što browser ne zna: kopiranje, brisanje i bold po blokovima, tako da
+     oznake lista, dugmad i slike ostanu netaknuti */
   /* deo selekcije u svakom tekstualnom bloku: [{ el, t, r }] */
   function spanParts() {
     const s = getSelection();
@@ -6023,7 +6023,6 @@ window.SKNotes = function (X) {
   /* briše označeno: prvi blok zadržava početak, poslednji daje kraj, sve između nestaje */
   function spanDel() {
     const ps = spanParts();
-    spanOff();
     if (!ps.length) return null;
     const a = ps[0],
       z = ps[ps.length - 1];
@@ -6036,7 +6035,7 @@ window.SKNotes = function (X) {
       );
       merge(a.el, z.el);
     } else {
-      a.t.focus({ preventScroll: true });
+      edFocus();
       const s = getSelection();
       s.removeAllRanges();
       s.addRange(a.r);
@@ -6110,93 +6109,16 @@ window.SKNotes = function (X) {
     );
     return true;
   }
-  /* tačka u tekstu ispod pokazivača; van teksta: početak/kraj najbližeg bloka */
-  function pointFrom(x, y) {
-    let n = null,
-      o = 0;
-    if (document.caretPositionFromPoint) {
-      const p = document.caretPositionFromPoint(x, y);
-      if (p) ((n = p.offsetNode), (o = p.offset));
-    } else if (document.caretRangeFromPoint) {
-      const q = document.caretRangeFromPoint(x, y);
-      if (q) ((n = q.startContainer), (o = q.startOffset));
-    }
-    if (tAt(n)) return [n, o];
-    const b = blockAtY(y),
-      t = b && (tOf(b) || tOf(sibText(b, 1) || sibText(b, -1)));
-    if (!t) return null;
-    const r = t.getBoundingClientRect();
-    return pointAt(
-      t,
-      y < r.top || (y <= r.bottom && x < r.left) ? 0 : Infinity,
-    );
-  }
-  function spanTo(x, y) {
-    const s = getSelection(),
-      p = pointFrom(x, y);
-    if (!p || !s.rangeCount || !root.contains(s.anchorNode)) return false;
-    spanOn(s.anchorNode, s.anchorOffset, p[0], p[1]);
-    return true;
-  }
-  onRoot("pointerdown", (e) => {
-    justSel = false;
-    if (e.pointerType !== "mouse" || e.button !== 0) return;
-    if (e.target.closest(".nb-g,.nb-ck,.nb-ci,.nb-cbar,.nb-x,.nb-tbl,.nb-rel"))
-      return;
-    if (e.shiftKey && spanTo(e.clientX, e.clientY)) {
-      e.preventDefault();
-      justSel = true;
-      return;
-    }
-    DS = { a: blockAtY(e.clientY), on: false };
-  });
-  document.addEventListener("pointermove", (e) => {
-    if (!DS || !(e.buttons & 1)) return;
-    if (!DS.on) {
-      if (blockAtY(e.clientY) === DS.a) return;
-      DS.on = true;
-    }
-    spanTo(e.clientX, e.clientY);
-  });
-  document.addEventListener("pointerup", () => {
-    if (!DS) return;
-    if (DS.on) justSel = true;
-    DS = null;
-    spanCheck();
-  });
-  /* Shift+strelica sa ivice bloka nastavlja u susedni blok */
-  function spanLine(t, up) {
-    const s = getSelection(),
-      nx = sibText(t.parentElement, up ? -1 : 1);
-    if (!s.rangeCount || !nx) return false;
-    const f = document.createRange();
-    f.setStart(s.focusNode, s.focusOffset);
-    const rc = f.getClientRects()[0],
-      b = textBox(t);
-    if (
-      rc &&
-      (up ? rc.top - b.top >= b.lh * 0.7 : b.bottom - rc.bottom >= b.lh * 0.7)
-    )
-      return false;
-    /* tačka na istoj visini x u prvom/poslednjem redu suseda (modify("line") ne prelazi blok pouzdano) */
-    nx.scrollIntoView({ block: "nearest" });
-    const n = textBox(tOf(nx)),
-      half = Math.min(n.lh, n.bottom - n.top) / 2,
-      p = pointFrom(
-        rc ? rc.left : t.getBoundingClientRect().left,
-        up ? n.bottom - half : n.top + half,
-      );
-    if (!p) return false;
-    spanOn(s.anchorNode, s.anchorOffset, p[0], p[1]);
-    return true;
-  }
+  /* Cmd+A drugi put: tekst celog dokumenta (pritisak sa tastature, ne gest) */
   function spanAll() {
     const ts = blocks().map(tOf).filter(Boolean),
       z = ts[ts.length - 1];
-    if (ts.length) spanOn(ts[0], 0, z, z.childNodes.length);
+    if (!ts.length) return;
+    edFocus();
+    getSelection().setBaseAndExtent(ts[0], 0, z, z.childNodes.length);
   }
   onRoot("keydown", (e) => {
-    if (!SP || e.isComposing || e.keyCode === 229) return;
+    if (!multi() || e.isComposing || e.keyCode === 229) return;
     const k = e.key,
       mod = e.metaKey || e.ctrlKey,
       low = k.length === 1 ? k.toLowerCase() : k;
@@ -6226,13 +6148,13 @@ window.SKNotes = function (X) {
       } else if ("uek".includes(low) || low === "d") e.preventDefault();
     }
   });
-  onRoot("copy", (e) => SP && spanCopy(e));
+  onRoot("copy", (e) => multi() && spanCopy(e));
   onRoot("cut", (e) => {
-    if (!SP || !spanCopy(e)) return;
+    if (!multi() || !spanCopy(e)) return;
     pushUndo();
     spanDel();
   });
-  onRoot("dragstart", (e) => SP && e.preventDefault());
+  onRoot("dragstart", (e) => multi() && e.preventDefault());
   /* kucanje, brisanje i Enter preko više blokova */
   function spanInput(e) {
     const it = e.inputType,
@@ -6285,7 +6207,7 @@ window.SKNotes = function (X) {
     const r = s.getRangeAt(0),
       a = blockOf(r.startContainer),
       b = blockOf(r.endContainer);
-    if (SP) return a && b && r.toString().trim() ? r : null;
+    if (multi()) return a && b && r.toString().trim() ? r : null;
     const c = cellOf(r.startContainer);
     if (isTextCell(c))
       return c === cellOf(r.endContainer) && r.toString().trim() ? r : null;
@@ -6316,7 +6238,7 @@ window.SKNotes = function (X) {
     }
     FBX.classList.toggle(
       "span",
-      SP && blockOf(r.startContainer) !== blockOf(r.endContainer),
+      multi() && blockOf(r.startContainer) !== blockOf(r.endContainer),
     );
     if (!fbShown) {
       FBX.hidden = false;
@@ -6388,10 +6310,10 @@ window.SKNotes = function (X) {
     requestAnimationFrame(fbPlace);
   });
   function mark(cmd) {
-    if (SP) return spanMark(cmd);
-    const t = document.activeElement;
-    if (!t || !t.classList || !(t.classList.contains("nb-t") || isTextCell(t)))
-      return;
+    if (multi()) return spanMark(cmd);
+    const ae = document.activeElement,
+      t = isTextCell(ae) ? ae : curT();
+    if (!t) return;
     pushUndo();
     try {
       document.execCommand("styleWithCSS", false, false);
@@ -6400,8 +6322,7 @@ window.SKNotes = function (X) {
     changed();
   }
   function markCode() {
-    spanCheck(true);
-    if (SP) return;
+    if (multi()) return;
     const s = getSelection();
     if (!s.rangeCount) return;
     const r = s.getRangeAt(0),
@@ -6553,7 +6474,7 @@ window.SKNotes = function (X) {
       a: offIn(t, r.startContainer, r.startOffset),
       z: offIn(t, r.endContainer, r.endOffset),
     });
-    if (SP)
+    if (multi())
       return spanParts()
         .filter((p) => !p.r.collapsed && p.el.dataset.t !== "code")
         .map((p) => part(p.t, p.r))
@@ -6682,8 +6603,7 @@ window.SKNotes = function (X) {
     return "https://" + v.replace(/^\/+/, "");
   }
   function linkPrompt() {
-    spanCheck(true);
-    if (SP) return;
+    if (multi()) return;
     const s = getSelection();
     if (!s.rangeCount) return;
     const r = s.getRangeAt(0),
@@ -6736,7 +6656,7 @@ window.SKNotes = function (X) {
       cellOf(r.startContainer) ||
       (blockOf(r.startContainer) && tOf(blockOf(r.startContainer)));
     if (!t) return;
-    t.focus({ preventScroll: true });
+    focusT(t);
     const s = getSelection();
     s.removeAllRanges();
     s.addRange(r);
@@ -6799,14 +6719,16 @@ window.SKNotes = function (X) {
     )
     .join("");
   document.body.appendChild(MB);
+  /* blok u kome se piše (kursor ili selekcija u jednom bloku) */
   const activeBlock = () => {
-    const a = document.activeElement;
-    return a && a.classList && a.classList.contains("nb-t") && root.contains(a)
-      ? a.parentElement
-      : null;
+    const t = curT();
+    return t ? t.parentElement : null;
   };
+  /* blok za traku na telefonu: i kad selekcija prelazi preko više blokova */
   const spanBlock = () =>
-    SP ? blockOf(getSelection().anchorNode) : activeBlock();
+    document.activeElement === root
+      ? blockOf(getSelection().anchorNode) || activeBlock()
+      : null;
   function mbarSync() {
     const el = touch() && live() ? spanBlock() : null;
     if (!el) {
@@ -6818,13 +6740,14 @@ window.SKNotes = function (X) {
       s = getSelection(),
       ranged = !s.isCollapsed && !!selBlockRange();
     const a = s.rangeCount ? inTag(s.anchorNode, "a") : null;
-    const multi = SP && el !== blockOf(s.focusNode);
-    const show = SP
+    const span = multi(),
+      many = span && el !== blockOf(s.focusNode);
+    const show = span
       ? {
           b: ranged,
           i: ranged,
           color: ranged,
-          link: ranged && !multi,
+          link: ranged && !many,
           done: true,
         }
       : {
@@ -7066,11 +6989,11 @@ window.SKNotes = function (X) {
   onRoot("paste", (e) => {
     const cd = e.clipboardData;
     let st = null;
-    if (SP && cd) {
+    if (multi() && cd) {
       pushUndo();
       st = spanDel();
     }
-    const t = st || (e.target.closest && e.target.closest(".nb-t"));
+    const t = st || evT(e);
     if (!t || !cd) return;
     const el = t.parentElement;
     const files = [...(cd.files || [])];
@@ -7457,7 +7380,7 @@ window.SKNotes = function (X) {
 
   /* ---------------- editor events ---------------- */
   onRoot("compositionstart", () => {
-    if (SP) {
+    if (multi()) {
       pushUndo();
       spanDel();
     }
@@ -7473,13 +7396,43 @@ window.SKNotes = function (X) {
       e.inputType === "historyUndo" ? undo() : redo();
       return;
     }
-    if (SP) {
+    if (multi()) {
       spanInput(e);
       return;
     }
-    const t = e.target.closest && e.target.closest(".nb-t");
-    if (!t) return;
+    if (e.target !== root) return;
+    const t = curT();
+    /* kursor van teksta (između blokova, na oznaci liste): unos ide u tekst najbližeg bloka */
+    if (!t) {
+      if (cellOf(getSelection().anchorNode)) return;
+      e.preventDefault();
+      const nt = caretIntoText(true);
+      if (nt && /^insert(Text|ReplacementText|FromPaste)$/.test(e.inputType)) {
+        const x =
+          e.data || (e.dataTransfer && e.dataTransfer.getData("text/plain"));
+        if (x) document.execCommand("insertText", false, x);
+      }
+      return;
+    }
     const el = t.parentElement;
+    /* brisanje nikad ne prelazi granicu bloka sam od sebe: spajanje blokova radi backStart/delEnd */
+    if (/^delete/.test(e.inputType) && getSelection().isCollapsed) {
+      const back = /Backward$/.test(e.inputType);
+      if (back ? caretOff(t) === 0 : caretOff(t) === lenOf(t)) {
+        e.preventDefault();
+        back ? backStart(el, t) : delEnd(el);
+        return;
+      }
+      const tr = e.getTargetRanges ? e.getTargetRanges() : [];
+      if (
+        tr.some(
+          (r) => !t.contains(r.startContainer) || !t.contains(r.endContainer),
+        )
+      ) {
+        e.preventDefault();
+        return;
+      }
+    }
     /* mobilne tastature šalju Enter/Backspace samo kao beforeinput */
     if (e.inputType === "insertParagraph" && !composing) {
       e.preventDefault();
@@ -7491,19 +7444,10 @@ window.SKNotes = function (X) {
       codeNL(t);
       return;
     }
-    if (
-      e.inputType === "deleteContentBackward" &&
-      getSelection().isCollapsed &&
-      caretOff(t) === 0
-    ) {
-      e.preventDefault();
-      backStart(el, t);
-      return;
-    }
     noteTyping(t);
   });
   onRoot("input", (e) => {
-    const t = e.target.closest && e.target.closest(".nb-t");
+    const t = evT(e);
     if (!t) return;
     const el = t.parentElement;
     if (isEmpty(t) && t.firstChild) t.replaceChildren();
@@ -7525,7 +7469,7 @@ window.SKNotes = function (X) {
   });
   onRoot("keydown", (e) => {
     if (e.isComposing || e.keyCode === 229) return;
-    const t = e.target.closest && e.target.closest(".nb-t");
+    const t = evT(e);
     if (!t) return;
     const el = t.parentElement,
       tp = el.dataset.t,
@@ -7575,13 +7519,14 @@ window.SKNotes = function (X) {
         else if (tp === "code") insertP(el);
       } else if (low === "a" && !e.shiftKey) {
         const s = getSelection();
+        e.preventDefault();
+        /* prvi put tekst bloka, drugi put ceo dokument */
         if (
           isEmpty(t) ||
           s.toString().length >= t.textContent.replace(/​/g, "").length
-        ) {
-          e.preventDefault();
+        )
           spanAll();
-        }
+        else s.setBaseAndExtent(t, 0, t, t.childNodes.length);
       }
       return;
     }
@@ -7622,16 +7567,6 @@ window.SKNotes = function (X) {
       selectBlocks([el]);
       return;
     }
-    if (
-      (k === "ArrowUp" || k === "ArrowDown") &&
-      e.shiftKey &&
-      !mod &&
-      !e.altKey &&
-      spanLine(t, k === "ArrowUp")
-    ) {
-      e.preventDefault();
-      return;
-    }
     if ((k === "ArrowUp" || k === "ArrowDown") && !e.shiftKey && !e.altKey) {
       const up = k === "ArrowUp";
       if (!getSelection().isCollapsed || !lineEdge(t, up)) return;
@@ -7667,12 +7602,32 @@ window.SKNotes = function (X) {
       }
     }
   });
+  /* kursor van teksta (tap na oznaku liste, između blokova): na početak teksta tog bloka.
+     Zove se posle tapa/klika ili kad stigne unos, nikad dok se selekcija vuče. */
+  function caretIntoText(force) {
+    const s = getSelection();
+    if (!s.rangeCount || document.activeElement !== root) return null;
+    if (!force && !s.isCollapsed) return null;
+    const n = s.anchorNode,
+      o = s.anchorOffset;
+    if (!root.contains(n) || cellOf(n)) return null;
+    const have = tAt(n);
+    if (have) return have;
+    const el =
+      n === root
+        ? blocks().find((b) => [...root.childNodes].indexOf(b) >= o) ||
+          blocks().pop()
+        : blockOf(n);
+    if (!el) return null;
+    /* blok bez teksta (slika, razdelnik): početak sledećeg teksta, inače kraj prethodnog */
+    const fwd = tOf(el) || tOf(sibText(el, 1)),
+      t = fwd || tOf(sibText(el, -1));
+    if (!t) return null;
+    setCaret(t, fwd ? 0 : Infinity);
+    return t;
+  }
   onRoot("click", (e) => {
-    if (SP) spanCheck(true);
-    if (justSel) {
-      justSel = false;
-      return;
-    }
+    caretIntoText();
     const rl = e.target.closest(".nb-rel");
     if (rl) {
       e.preventDefault();
@@ -7741,6 +7696,8 @@ window.SKNotes = function (X) {
       selectBlocks([x.parentElement]);
       return;
     }
+    /* kraj prevlačenja (mišem preko blokova) takođe šalje click na root: tada selekcija ostaje */
+    if (!getSelection().isCollapsed) return;
     if (e.target === root) {
       const last = blocks().pop();
       if (!last) return;
@@ -7789,13 +7746,16 @@ window.SKNotes = function (X) {
       }
     }, 150);
   });
+  let curEl = null;
   document.addEventListener("selectionchange", () => {
     if (!live()) return;
-    spanCheck();
-    /* telefon: ručke selekcije moraju moći da pređu u drugi blok, pa SP od prvog označavanja */
-    const s = getSelection();
-    if (touch() && !SP && !composing && !s.isCollapsed && activeBlock())
-      spanOn(s.anchorNode, s.anchorOffset, s.focusNode, s.focusOffset);
+    /* samo čita selekciju: dok prst vuče hvatač, ništa je ne sme pomeriti */
+    const ct = curT();
+    if (ct !== curEl) {
+      if (curEl) curEl.classList.remove("cur");
+      if (ct) ct.classList.add("cur");
+      curEl = ct; // placeholder praznog bloka u kome je kursor (umesto :focus)
+    }
     if (SL && slashQ() === null) closeSlash();
     cancelAnimationFrame(fbRaf);
     fbRaf = requestAnimationFrame(() => {

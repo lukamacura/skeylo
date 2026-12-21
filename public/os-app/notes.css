@@ -306,6 +306,7 @@
 
 /* ---------- blocks ---------- */
 .nbroot {
+  outline: none;
   position: relative;
   padding-bottom: 40px;
   font-size: 18px;
@@ -331,6 +332,9 @@
 .nb-t {
   flex: 1;
   min-width: 0;
+  /* prazan blok mora imati visinu, inače WebKit kursor iz njega prebaci u susedni blok */
+  min-height: 1.65em;
+  min-height: 1lh;
   outline: none;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -345,7 +349,7 @@
 .nb[data-t="p"] .nb-t:empty::before {
   content: none;
 }
-.nb[data-t="p"] .nb-t:empty:focus::before,
+.nb[data-t="p"] .nb-t.cur:empty::before,
 .nbroot.solo .nb[data-t="p"] .nb-t:empty::before {
   content: attr(data-ph);
 }
@@ -1703,11 +1707,8 @@ img.emo {
 .nb.drag {
   opacity: 0.35;
 }
-.nbroot.span {
-  outline: none;
-}
-.nbroot.span .nb-ck,
-.nbroot.span .nb-ci {
+.nbroot .nb-ck,
+.nbroot .nb-ci {
   user-select: none;
   -webkit-user-select: none;
 }
