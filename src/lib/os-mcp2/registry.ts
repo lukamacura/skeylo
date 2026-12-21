@@ -23,7 +23,18 @@ import Q from "../../../public/os-app/quarters.js";
 import { flat, type Ctx } from "./ctx";
 import { scheduleOps } from "./schedule";
 import { htmlView, mdView } from "./text";
-import { arr, bad, DATE, fold, MONTHS, num, stamp, str, today } from "./util";
+import {
+  arr,
+  bad,
+  DATE,
+  fold,
+  MONTHS,
+  num,
+  stamp,
+  str,
+  today,
+  TZ,
+} from "./util";
 
 export type FT =
   | "str"
@@ -75,6 +86,13 @@ export type Field = {
   pt?: "quarter";
   /* t "quarter": da li zapis spada u kvartale iz filtera (podrazumevano: monthId u mesecima) */
   qm?: (d: Data, q: QSet) => boolean;
+  /* polje sa db "__…" koje se ipak čita i filtrira (client stranice: izveden iz prostora) */
+  show?: 1;
+  /* where nad izvedenom vrednošću: gradi proveru jednom po pozivu */
+  match?: (
+    v: unknown,
+    x: Ctx,
+  ) => Promise<(doc: Doc) => boolean | Promise<boolean>>;
 };
 
 /* stanje jednog zapisa dok se gradi upis */
@@ -1669,23 +1687,172 @@ const fPrivate: Field = {
   set: (v, x) => ({ privateTo: v ? x.me.slug : null }),
 };
 
+/* ---------------- General klijenta (nav_v2): klijent, efektivni mesec, prikačeno ----------------
+   Isto računa i OS (public/os-app/general.js): ništa se ne seli u bazi, prostor ostaje. */
+const YM = /^\d{4}-(0[1-9]|1[0-2])$/;
+const YM_FMT = new Intl.DateTimeFormat("en-CA", {
+  timeZone: TZ,
+  year: "numeric",
+  month: "2-digit",
+});
+const ymOfMs = (ms: unknown) =>
+  num(ms) > 0 ? YM_FMT.format(new Date(num(ms))).slice(0, 7) : "";
+export const ymOfPeriod = (p: Doc) =>
+  `${num(p.d.year)}-${String(num(p.d.month)).padStart(2, "0")}`;
+
+/* klijent stavke iz njenog prostora: "k:<id>" (General) ili period klijenta; Private nema klijenta */
+async function itemClient(d: Data, x: Ctx): Promise<string> {
+  const sp = str(d.spaceId);
+  if (!sp) return "";
+  if (sp.startsWith("k:")) return sp.slice(2);
+  return str((await x.periodById(sp))?.d.clientId);
+}
+
+/* podstranica pripada mesecu svoje glavne stranice (u OS-u se vidi u njoj) */
+const pageMaps = new WeakMap<Ctx, Promise<Map<string, Data>>>();
+function pagesById(x: Ctx) {
+  if (!pageMaps.has(x))
+    pageMaps.set(
+      x,
+      loadEntity(x, E_PAGE, {}, true).then(
+        (ds) => new Map(ds.map((d) => [d.id, d.d])),
+      ),
+    );
+  return pageMaps.get(x)!;
+}
+async function rootPage(d: Data, x: Ctx): Promise<Data> {
+  if (!d.parentId) return d;
+  const m = await pagesById(x);
+  let r = d;
+  for (let i = 0; i < 20 && r.parentId && m.has(str(r.parentId)); i++)
+    r = m.get(str(r.parentId))!;
+  return r;
+}
+
+/* efektivni mesec 'YYYY-MM' (brief 4.2): ručni month > mesec prostora > createdAt (General, Private).
+   Stavka u kvartalu, ciklusu ili projektu nema mesec: pripada tom periodu. */
+export async function itemMonth(d0: Data, x: Ctx): Promise<string> {
+  const d = await rootPage(d0, x);
+  if (YM.test(str(d.month))) return str(d.month);
+  const sp = str(d.spaceId);
+  if (sp && !sp.startsWith("k:")) {
+    const p = await x.periodById(sp);
+    if (p)
+      return p.d.type === "month" && p.d.year && p.d.month ? ymOfPeriod(p) : "";
+  }
+  return ymOfMs(d.createdAt);
+}
+
+/* tekući mesec klijenta (tekući period), a bez klijenta današnji */
+async function currentYm(x: Ctx, clientId: string): Promise<string> {
+  const p = clientId ? await x.current(clientId) : null;
+  return p ? ymOfPeriod(p) : today().slice(0, 7);
+}
+
+const fItemClient: Field = {
+  ...fClient(1, false),
+  db: "__client",
+  show: 1,
+  note: "derived from space (General or a period); on create without space = that client's General",
+  get: async (d, x) => {
+    const c = await itemClient(d, x);
+    return c ? x.clientName(c) : "";
+  },
+  match: async (v, x) => {
+    const ids = (
+      await Promise.all((Array.isArray(v) ? v : [v]).map((a) => x.client(a)))
+    ).map((c) => c.id);
+    return async (doc) => ids.includes(await itemClient(doc.d, x));
+  },
+};
+const fMonth: Field = {
+  k: "month",
+  t: "str",
+  w: 1,
+  note: "'YYYY-MM': the month it belongs to in the client's General (where: 'current' or 'YYYY-MM'). Set = move to that month, space stays; '' = automatic",
+  get: (d, x) => itemMonth(d, x),
+  set: async (v, x, w) => {
+    const a = fold(v);
+    if (!a || a === "auto") return { month: null };
+    if (["current", "tekuci", "aktuelni"].includes(a)) {
+      const cid = w.clientId || (w.cur ? await itemClient(w.cur.d, x) : "");
+      return { month: await currentYm(x, cid) };
+    }
+    if (!YM.test(a)) bad(`month '${str(v)}': use YYYY-MM, current or ''.`);
+    return { month: a };
+  },
+  match: async (v, x) => {
+    const want = (Array.isArray(v) ? v : [v]).map(fold);
+    for (const a of want)
+      if (!["current", "tekuci", "aktuelni"].includes(a) && !YM.test(a))
+        bad(`month '${a}': use YYYY-MM or current.`);
+    const cur = new Map<string, string>();
+    return async (doc) => {
+      const m = await itemMonth(doc.d, x);
+      if (!m) return false;
+      for (const a of want) {
+        if (YM.test(a)) {
+          if (a === m) return true;
+          continue;
+        }
+        const cid = await itemClient(doc.d, x);
+        if (!cur.has(cid)) cur.set(cid, await currentYm(x, cid));
+        if (cur.get(cid) === m) return true;
+      }
+      return false;
+    };
+  },
+};
+const fPinned: Field = {
+  k: "pinned",
+  t: "bool",
+  w: 1,
+  note: "shown on top of the client's General",
+  get: (d) => !!d.pinned,
+  set: (v) =>
+    v
+      ? { pinned: true, pinnedAt: Date.now() }
+      : { pinned: false, pinnedAt: null },
+};
+/* novije iznad starijeg (po nastanku, ne po izmeni) */
+const byNewest = (a: Doc, b: Doc) =>
+  num(b.d.createdAt) - num(a.d.createdAt) || num(b.d.order) - num(a.d.order);
+const ITEM_LIGHT = [
+  "spaceId",
+  "parentId",
+  "folderId",
+  "pageId",
+  "privateTo",
+  "createdAt",
+  "createdBy",
+  "order",
+  "updatedAt",
+  "updatedBy",
+  "month",
+  "pinned",
+  "pinnedAt",
+];
+
+/* bez prostora, a sa klijentom: General tog klijenta, u tekućem mesecu */
+async function generalDefault(x: Ctx, w: WCtx, d: Data) {
+  if ("space" in w.input || d.parentId || !w.clientId) return;
+  d.spaceId = "k:" + w.clientId;
+  if (!("month" in w.input)) d.month = await currentYm(x, w.clientId);
+}
+
 const E_PAGE: Entity = {
   name: "page",
   col: OS_COLS.notes,
   title: "title",
   text: "content",
-  list: ["id", "title", "space"],
+  list: ["id", "title", "space", "month"],
   ops: "cud",
-  desc: "page in General, a project or a month",
+  desc: "page in a client's General (grouped by month, newest first), a project or a month",
   cv: "never",
-  sort: byOrder,
+  sort: byNewest,
+  light: ["title", "icon", ...ITEM_LIGHT],
   fields: [
-    {
-      ...fClient(1, false),
-      db: "__client",
-      note: "only to resolve space",
-      get: () => "",
-    },
+    fItemClient,
     { k: "title", t: "str", w: 1, req: 1 },
     { k: "icon", t: "str", w: 1 },
     { k: "content", t: "md", db: "md", w: 1, long: 1, edit: "md" },
@@ -1700,6 +1867,9 @@ const E_PAGE: Entity = {
     },
     { k: "folder", t: "ref", ref: "page_folder", db: "folderId", w: 1 },
     fPrivate,
+    fMonth,
+    fPinned,
+    fCreated,
     fUpdated,
     { k: "updatedBy", t: "str" },
   ],
@@ -1721,6 +1891,7 @@ const E_PAGE: Entity = {
   async create(x, w, id) {
     const d = { ...w.data };
     delete d.__client;
+    await generalDefault(x, w, d);
     const ops: Op[] = [];
     if (d.parentId) {
       const par = await doc(x.sb, OS_COLS.notes, str(d.parentId));
@@ -1823,18 +1994,13 @@ const E_PAGE_FOLDER: Entity = {
   name: "page_folder",
   col: OS_COLS.noteFolders,
   title: "name",
-  list: ["id", "name", "space"],
+  list: ["id", "name", "space", "month"],
   ops: "cud",
-  desc: "folder in General (in months from 2026-12 the client sees it)",
+  desc: "folder in General (in months from 2026-12 the client sees it); kind invoices = shown only in Finances",
   cv: "folders in months from 2026-12",
-  sort: byOrder,
+  sort: byNewest,
   fields: [
-    {
-      ...fClient(1, false),
-      db: "__client",
-      note: "only to resolve space",
-      get: () => "",
-    },
+    fItemClient,
     { k: "name", t: "str", w: 1, req: 1 },
     { k: "color", t: "str", w: 1 },
     fSpace,
@@ -1855,11 +2021,22 @@ const E_PAGE_FOLDER: Entity = {
       note: "folder inside a page",
     },
     fPrivate,
+    fMonth,
+    fPinned,
+    {
+      k: "kind",
+      t: "enum",
+      vals: ["default", "invoices"],
+      w: 1,
+      note: "invoices = the client's Fakture, shown in Finances",
+      get: (d) => str(d.kind) || "default",
+    },
     fCreated,
   ],
   async create(x, w, id) {
     const d = { ...w.data };
     delete d.__client;
+    await generalDefault(x, w, d);
     return [
       {
         op: "set",
@@ -1930,18 +2107,16 @@ const E_FILE: Entity = {
   ops: "ud",
   desc: "file in General (upload happens in the OS)",
   cv: "files in months from 2026-12",
-  sort: byOrder,
+  sort: byNewest,
   fields: [
-    {
-      ...fClient(1, false),
-      db: "__client",
-      note: "only to resolve space",
-      get: () => "",
-    },
+    fItemClient,
     { k: "name", t: "str", w: 1 },
     { k: "folder", t: "ref", ref: "page_folder", db: "folderId", w: 1 },
     fSpace,
     fPrivate,
+    fMonth,
+    fPinned,
+    fCreated,
     { k: "type", t: "str" },
     { k: "kb", t: "num", get: (d) => Math.round(num(d.size) / 1024) },
     { k: "url", t: "str" },

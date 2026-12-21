@@ -11,6 +11,7 @@
     "test:kvartali": "npx -y tsx --test tests/kvartali/mcp.spec.mjs",
     "test:sastanci": "npx -y tsx --test tests/sastanci/mcp.spec.mjs",
     "test:delovi": "npx -y tsx --test tests/delovi/mcp.spec.mjs",
+    "test:nav-v2": "npx -y tsx --test tests/nav-v2/mcp.spec.mjs",
     "test:organisation": "npx -y tsx --test tests/organisation/mcp.spec.mjs && node --test tests/organisation/sql.test.mjs",
     "prepare": "husky"
   },

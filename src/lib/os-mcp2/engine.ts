@@ -47,7 +47,7 @@ export const MAX_BATCH = 50;
 export const field = (E: Entity, k: string) =>
   E.fields.find((f) => f.k === k) ||
   E.fields.find((f) => f.k === k + "s" || f.k + "s" === k);
-const hiddenRead = (f: Field) => !!f.db && f.db.startsWith("__");
+const hiddenRead = (f: Field) => !!f.db && f.db.startsWith("__") && !f.show;
 export const readable = (E: Entity) => E.fields.filter((f) => !hiddenRead(f));
 const writableKeys = (E: Entity, create: boolean) =>
   E.fields.filter((f) => f.w === 1 || (create && f.w === "c")).map((f) => f.k);
@@ -221,6 +221,7 @@ async function predicate(
   x: Ctx,
   out: WhereOut,
 ): Promise<Pred> {
+  if (f.match) return f.match(v, x);
   const db = f.db || f.k;
   const raw = (d: Doc) => d.d[db];
   if (
