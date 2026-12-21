@@ -689,6 +689,72 @@ window.SKOrg = function (X) {
 
   /* ---------------- dashboard: dva dugmeta i podsetnik ---------------- */
   const BN_KEY = "skeylo-os-orgbn";
+  /* ilustracije na dugmićima, iz pravih podataka: sunce sa prstenom današnjeg
+     napretka i papirić sa prva četiri današnja taska; sedam stubića za dane u nedelji */
+  const ISO_WEEK = (s) => {
+    const D = toD(addDays(s, 3 - dow(s))),
+      y = Date.UTC(D.getUTCFullYear(), 0, 1);
+    return 1 + Math.floor((D - y) / 6048e5);
+  };
+  function artDaily(list) {
+    const s = sc(list),
+      p = s.total ? s.done / s.total : 0,
+      L = 2 * Math.PI * 52,
+      shown = list.length ? list.slice(0, 4) : [{}, {}, {}];
+    const sun = (cx, cy, k) =>
+      `<circle cx="${cx}" cy="${cy}" r="100" fill="url(#ogHalo${k})"/><g class="og-rays" style="transform-origin:${cx}px ${cy}px">${Array.from(
+        { length: 12 },
+        (_, i) => {
+          const c = Math.cos((i * Math.PI) / 6),
+            n = Math.sin((i * Math.PI) / 6);
+          return `<path d="M${(cx + c * 66).toFixed(1)} ${(cy + n * 66).toFixed(1)}L${(cx + c * 82).toFixed(1)} ${(cy + n * 82).toFixed(1)}"/>`;
+        },
+      ).join(
+        "",
+      )}</g><circle cx="${cx}" cy="${cy}" r="52" class="og-ring"/><circle cx="${cx}" cy="${cy}" r="52" class="og-prog" stroke-dasharray="${(L * p).toFixed(1)} ${L.toFixed(1)}" transform="rotate(-90 ${cx} ${cy})"/><circle cx="${cx}" cy="${cy}" r="36" fill="url(#ogSun${k})" class="og-disc"/>${s.total ? `<text x="${cx}" y="${cy}" class="og-cnt">${s.done}/${s.total}</text>` : ""}`;
+    const paper = (x, y) =>
+      `<g transform="rotate(-6 ${x + 46} ${y + 46})"><g class="og-paper"><rect x="${x}" y="${y}" width="92" height="${list.length > 3 ? 96 : 82}" rx="3" class="og-a-pp"/>${shown
+        .map((t, i) => {
+          const ry = y + 26 + i * 17,
+            cx = x + 14,
+            w = t.title
+              ? Math.min(52, 18 + String(t.title).length * 1.6)
+              : 46 - i * 9,
+            st = t.status || "",
+            mk =
+              st === "done"
+                ? `<circle cx="${cx}" cy="${ry}" r="5.6" class="og-a-ok"/><path d="m${cx - 2.6} ${ry} 1.8 1.8 3.4-3.6" class="og-a-ck"/>`
+                : st === "missed"
+                  ? `<circle cx="${cx}" cy="${ry}" r="5.6" class="og-a-no"/><path d="m${cx - 2.2} ${ry - 2.2} 4.4 4.4m0-4.4-4.4 4.4" class="og-a-ck"/>`
+                  : `<circle cx="${cx}" cy="${ry}" r="5" class="og-a-op"/>`;
+          return `${mk}<rect x="${x + 25}" y="${ry - 2.6}" width="${w.toFixed(0)}" height="5.2" rx="2.6" class="og-a-ln${st === "done" ? " d" : ""}"/>`;
+        })
+        .join(
+          "",
+        )}<circle cx="${x + 46}" cy="${y + 2}" r="5" class="og-a-pin"/><circle cx="${x + 44.6}" cy="${y + 0.6}" r="1.6" class="og-a-pinh"/></g></g>`;
+    const defs = (k) =>
+      `<defs><radialGradient id="ogSun${k}" cx=".38" cy=".34"><stop offset="0" class="og-s0"/><stop offset=".55" class="og-s1"/><stop offset="1" class="og-s2"/></radialGradient><radialGradient id="ogHalo${k}"><stop offset=".3" class="og-h0"/><stop offset="1" class="og-h1"/></radialGradient></defs>`;
+    /* og-h: široka kartica (sunce desno, papir levo), og-v: telefon (papir ispod sunca) */
+    return `<svg class="og-art og-h" viewBox="0 0 320 170" aria-hidden="true">${defs("h")}${sun(226, 84, "h")}${paper(84, 48)}</svg><svg class="og-art og-v" viewBox="0 0 200 220" aria-hidden="true">${defs("v")}${sun(124, 84, "v")}${paper(8, 114)}</svg>`;
+  }
+  function artWeekly(mon) {
+    const t = today(),
+      L = ["P", "U", "S", "Č", "P", "S", "N"],
+      wk = ISO_WEEK(mon);
+    const bars = (x0, step, y0, H, ly) =>
+      days7(mon)
+        .map((d, i) => {
+          const s = sc(listOf("day", d)),
+            x = x0 + i * step,
+            h = s.total ? Math.max(8, (H * s.done) / s.total) : 0,
+            cls = d === t ? " now" : d > t ? " fut" : "";
+          return `<g class="og-wd${cls}${s.total && s.done === s.total ? " all" : ""}" style="--i:${i}"><rect x="${x}" y="${y0}" width="15" height="${H}" rx="7.5" class="og-w-tr"/>${h ? `<rect x="${x}" y="${(y0 + H - h).toFixed(1)}" width="15" height="${h.toFixed(1)}" rx="7.5" class="og-w-f"/>` : ""}${d === t ? `<circle cx="${x + 7.5}" cy="${y0 - 13}" r="3.2" class="og-w-dot"/>` : ""}<text x="${x + 7.5}" y="${ly}" class="og-w-l">${L[i]}</text></g>`;
+        })
+        .join("");
+    const defs = (k) =>
+      `<defs><linearGradient id="ogBar${k}" x1="0" y1="1" x2="0" y2="0"><stop offset="0" class="og-b0"/><stop offset="1" class="og-b1"/></linearGradient></defs>`;
+    return `<svg class="og-art og-art-w og-h" viewBox="0 0 320 170" aria-hidden="true" style="--bar:url(#ogBarh)">${defs("h")}<text x="316" y="150" class="og-wn">${wk}</text>${bars(24, 28, 30, 104, 160)}</svg><svg class="og-art og-art-w og-v" viewBox="0 0 200 220" aria-hidden="true" style="--bar:url(#ogBarv)">${defs("v")}<text x="196" y="150" class="og-wn">${wk}</text>${bars(18, 25, 58, 104, 186)}</svg>`;
+  }
   function dash() {
     const box = $("#ogDash");
     if (!box) return;
@@ -716,8 +782,8 @@ window.SKOrg = function (X) {
         : "";
     const n = streak();
     const html = `${banner}<div class="og-btns">
-      <a class="og-btn" href="#daily"><span class="og-bi">${IC.daily}</span><span class="og-bdgs">${n ? `<span class="og-bdg og-str">🔥 ${n}</span>` : ""}${ds.total ? `<span class="og-bdg${ds.done === ds.total ? " all" : ""}">${ds.done}/${ds.total}</span>` : ""}</span><h2 class="og-bt">Daily<span class="og-long"><br>Organisation</span></h2></a>
-      <a class="og-btn" href="#weekly"><span class="og-bi">${IC.weekly}</span><span class="og-bdgs">${noGoals ? '<span class="og-dot" aria-label="Nedelja nema ciljeve"></span>' : ""}</span><h2 class="og-bt">Weekly<span class="og-long"><br>Organisation</span></h2></a>
+      <a class="og-btn og-btn-d" href="#daily">${artDaily(listOf("day", t))}<span class="og-bi">${IC.daily}</span><span class="og-bdgs">${n ? `<span class="og-bdg og-str">🔥 ${n}</span>` : ""}${ds.total ? `<span class="og-sr">${ds.done}/${ds.total}</span>` : ""}</span><h2 class="og-bt">Daily<span class="og-long"><br>Organisation</span></h2></a>
+      <a class="og-btn og-btn-w" href="#weekly">${artWeekly(monday(t))}<span class="og-bi">${IC.weekly}</span><span class="og-bdgs">${noGoals ? '<span class="og-dot" aria-label="Nedelja nema ciljeve"></span>' : ""}</span><h2 class="og-bt">Weekly<span class="og-long"><br>Organisation</span></h2></a>
     </div>`;
     if (box.dataset.h !== html) {
       box.dataset.h = html;

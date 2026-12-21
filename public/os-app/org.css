@@ -832,6 +832,12 @@
   align-items: center;
   gap: 8px;
 }
+@media (min-width: 641px) {
+  .og-bdgs {
+    top: auto;
+    bottom: clamp(24px, 3.4vw, 40px);
+  }
+}
 .og-bdg {
   padding: 7px 13px;
   border-radius: 99px;
@@ -853,7 +859,246 @@
   background: var(--orange);
   box-shadow: 0 0 0 5px rgba(225, 128, 44, 0.2);
 }
+/* ilustracije: pozadina kartice + SVG iz podataka (org.js artDaily/artWeekly) */
+.og-btn {
+  isolation: isolate;
+}
+.og-bi,
+.og-bdgs,
+.og-bt {
+  z-index: 2;
+}
+.og-bt {
+  position: relative;
+}
+.og-btn::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+/* Daily: zraci izlazećeg sunca iz desnog gornjeg ugla */
+.og-btn-d::before {
+  background:
+    radial-gradient(
+      55% 75% at 78% 34%,
+      rgba(243, 176, 76, 0.16),
+      transparent 70%
+    ),
+    repeating-conic-gradient(
+      from 0deg at 78% 34%,
+      rgba(243, 176, 76, 0.07) 0deg 4deg,
+      transparent 4deg 15deg
+    );
+  -webkit-mask: radial-gradient(70% 95% at 78% 34%, #000 20%, transparent 75%);
+  mask: radial-gradient(70% 95% at 78% 34%, #000 20%, transparent 75%);
+}
+/* Weekly: tačkasta mreža kalendara koja bledi ka tekstu */
+.og-btn-w::before {
+  background:
+    radial-gradient(
+      60% 80% at 80% 40%,
+      rgba(225, 128, 44, 0.13),
+      transparent 70%
+    ),
+    radial-gradient(rgba(255, 235, 215, 0.11) 1.1px, transparent 1.6px) 0 0 /
+      18px 18px;
+  -webkit-mask: linear-gradient(100deg, transparent 18%, #000 70%);
+  mask: linear-gradient(100deg, transparent 18%, #000 70%);
+}
+.og-art {
+  position: absolute;
+  z-index: 1;
+  right: clamp(14px, 2.4vw, 30px);
+  top: 14px;
+  width: min(58%, 300px);
+  height: auto;
+  overflow: visible;
+  pointer-events: none;
+  transition: transform 0.6s var(--spring);
+}
+/* sunce */
+.og-s0 {
+  stop-color: #fff3d6;
+}
+.og-s1 {
+  stop-color: var(--gold);
+}
+.og-s2 {
+  stop-color: var(--orange);
+}
+.og-h0 {
+  stop-color: var(--gold);
+  stop-opacity: 0.32;
+}
+.og-h1 {
+  stop-color: var(--gold);
+  stop-opacity: 0;
+}
+.og-disc {
+  filter: drop-shadow(0 0 18px rgba(243, 176, 76, 0.55));
+}
+.og-v {
+  display: none;
+}
+.og-rays {
+  fill: none;
+  stroke: var(--gold);
+  stroke-opacity: 0.45;
+  stroke-width: 3.2;
+  stroke-linecap: round;
+  animation: ogSpin 60s linear infinite;
+}
+.og-ring,
+.og-prog {
+  fill: none;
+  stroke-width: 6;
+}
+.og-ring {
+  stroke: rgba(255, 235, 215, 0.09);
+}
+.og-prog {
+  stroke: var(--gold);
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 6px rgba(243, 176, 76, 0.6));
+}
+/* papirić sa taskovima */
+.og-paper {
+  animation: ogFloat 6s ease-in-out infinite;
+  filter: drop-shadow(0 14px 18px rgba(0, 0, 0, 0.55));
+}
+.og-a-pp {
+  fill: #f6ead2;
+}
+.og-a-pin {
+  fill: #d8412f;
+}
+.og-a-pinh {
+  fill: rgba(255, 255, 255, 0.85);
+}
+.og-a-ln {
+  fill: rgba(42, 31, 23, 0.62);
+}
+.og-a-ln.d {
+  fill: rgba(42, 31, 23, 0.24);
+}
+.og-a-ok {
+  fill: #2f8a55;
+}
+.og-a-no {
+  fill: #c2362a;
+}
+.og-a-op {
+  fill: none;
+  stroke: rgba(42, 31, 23, 0.3);
+  stroke-width: 1.6;
+}
+.og-a-ck {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* nedelja */
+.og-wn {
+  text-anchor: end;
+  font-family: var(--f-display);
+  font-weight: 800;
+  font-size: 150px;
+  letter-spacing: -0.06em;
+  fill: var(--orange);
+  fill-opacity: 0.08;
+}
+.og-cnt {
+  text-anchor: middle;
+  dominant-baseline: central;
+  font-family: var(--f-display);
+  font-weight: 800;
+  font-size: 21px;
+  letter-spacing: -0.02em;
+  fill: var(--on-accent, #2a160a);
+}
+/* broj gotovih je u suncu; ovde samo za čitače ekrana */
+.og-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+.og-b0 {
+  stop-color: var(--orange);
+}
+.og-b1 {
+  stop-color: var(--gold);
+}
+.og-w-tr {
+  fill: rgba(255, 235, 215, 0.07);
+}
+.og-wd.fut .og-w-tr {
+  fill: none;
+  stroke: rgba(255, 235, 215, 0.22);
+  stroke-width: 1.2;
+  stroke-dasharray: 3 4;
+}
+.og-wd.now .og-w-tr {
+  fill: rgba(243, 176, 76, 0.12);
+  stroke: rgba(243, 176, 76, 0.55);
+  stroke-width: 1.4;
+}
+.og-w-f {
+  fill: var(--bar);
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: ogGrow 0.9s calc(0.3s + var(--i) * 0.06s) var(--spring) backwards;
+}
+.og-wd.all .og-w-f {
+  fill: #3fb46a;
+}
+.og-w-dot {
+  fill: var(--gold);
+  filter: drop-shadow(0 0 5px var(--gold));
+  animation: ogPulse 2.4s ease-in-out infinite;
+}
+.og-w-l {
+  text-anchor: middle;
+  font-family: var(--f-body, inherit);
+  font-size: 12px;
+  font-weight: 700;
+  fill: rgba(255, 235, 215, 0.42);
+}
+.og-wd.now .og-w-l {
+  fill: var(--gold);
+}
+@keyframes ogSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes ogFloat {
+  50% {
+    transform: translateY(-5px);
+  }
+}
+@keyframes ogGrow {
+  from {
+    transform: scaleY(0);
+  }
+}
+@keyframes ogPulse {
+  50% {
+    opacity: 0.35;
+  }
+}
 @media (hover: hover) {
+  .og-btn:hover .og-art {
+    transform: translateY(-6px) rotate(-2deg);
+  }
+  .og-btn:hover .og-rays {
+    animation-duration: 14s;
+  }
   .og-btn:hover {
     transform: translateY(-4px);
     border-color: rgba(225, 128, 44, 0.45);
@@ -996,6 +1241,17 @@
   .og-bt {
     font-size: clamp(30px, 9.5vw, 40px);
   }
+  .og-art {
+    right: 4px;
+    top: 74px;
+    width: 64%;
+  }
+  .og-h {
+    display: none;
+  }
+  .og-v {
+    display: block;
+  }
 }
 @media (max-width: 760px) {
   .og-long {
@@ -1007,7 +1263,11 @@
   .og-in .og-day,
   .og-in .og-carry,
   .og-dash,
-  .og-ck.pop::before {
+  .og-ck.pop::before,
+  .og-rays,
+  .og-paper,
+  .og-w-f,
+  .og-w-dot {
     animation: none;
   }
 }
