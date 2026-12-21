@@ -402,6 +402,7 @@
     fresh: new Set(),
   };
   let NT = null; // General stranice (notes.js)
+  let NV = null; // nav_v2: klijent → alat → mesec (nav2.js), iza flaga
   let FK = null; // Fakture (fakture.js)
   let FN = null; // Skeylo Finance (finance.js)
   let GL = null; // Top Goals (goals.js)
@@ -935,6 +936,7 @@
     }
     syncModelNames();
     syncSchedules();
+    if (NV) NV.after();
   }
 
   /* ---------------- routing ---------------- */
@@ -1020,7 +1022,9 @@
       show("login");
       return;
     }
-    const h = location.hash.slice(1);
+    /* nav_v2: nova ruta → ekran alata; stara adresa se zameni novom (bez novog koraka) */
+    const h = NV ? NV.map(location.hash.slice(1)) : location.hash.slice(1);
+    curHash = location.hash.slice(1);
     if (NT) NT.leave(h);
     const fakH =
       h === "fakture" || h.startsWith("fakture~") || h.startsWith("fak-");
@@ -1061,6 +1065,25 @@
       /* general, general~{folder} */
       applyTheme(null);
       view = { name: "general", fid: h.slice(8) || null };
+      show("general");
+      firstGen = true;
+      renderGEN();
+    } else if (h.startsWith("nvg-")) {
+      /* nav_v2: General klijenta, nvg-{klijent}~{period ili YYYY-MM} (nav2.js prevodi #k-…/general) */
+      const x = h.slice(4),
+        q = x.indexOf("~"),
+        cid = q < 0 ? x : x.slice(0, q),
+        sel = q < 0 ? "" : x.slice(q + 1);
+      const ym = /^\d{4}-\d{2}$/.test(sel) ? sel : null;
+      view = {
+        name: "general",
+        nv: true,
+        id: "k:" + cid,
+        cid,
+        pid: ym ? null : sel || null,
+        ym,
+        fid: null,
+      };
       show("general");
       firstGen = true;
       renderGEN();
@@ -1261,6 +1284,7 @@
       if (OG) OG.dash();
       if (FK) FK.warm(); // oznaka "kasni" na kartici Fakture
     }
+    if (NV) NV.after();
   }
   var curHash = location.hash.slice(1),
     navAt = 0;
@@ -1609,6 +1633,7 @@
   }
   function renderPM() {
     if ($("#pm").hidden) return;
+    if (NV && NV.on()) return NV.renderStart();
     const root = $("#clients");
     if (!S.ready) {
       root.innerHTML = pmHtml = '<div class="state">Učitavam projekte…</div>';
@@ -1816,6 +1841,11 @@
   }
   function renderKF() {
     if ($("#kf").hidden) return;
+    if (NV && NV.on()) {
+      NV.renderClient(firstKF);
+      firstKF = false;
+      return;
+    }
     if (!S.ready) return kfState('<div class="state">Učitavam…</div>');
     const c = S.clients.find((x) => x.id === view.id);
     if (!c)
@@ -2477,6 +2507,36 @@
     return `<button class="mod" data-go="f-${esc(it.id)}" style="--c:${esc(c.color || "#e1802c")};${anim ? `animation-delay:${adl(0.36)}s` : "animation:none"}">
     <div class="mod-l"><div class="mod-top"><span class="mi">${SV('<circle cx="12" cy="12" r="9"/><path d="M15 9.5c-.5-1-1.6-1.5-3-1.5-1.7 0-3 .9-3 2.2 0 3 6 1.6 6 4.6 0 1.3-1.3 2.2-3 2.2-1.4 0-2.6-.6-3-1.6M12 6.5V8M12 16.8v1.7"/>')}</span><span class="arrow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span></div><div><h2>Finances</h2><div class="tot">${tot}</div></div></div>
   </button>`;
+  }
+
+  /* nav_v2: jedan red za Finances (isti zbir kao kartica meseca) */
+  function finLine(it) {
+    const f = finOf(it.id),
+      lr = FN ? FN.monthRows(it.id) : [];
+    const inR = lr
+      .filter((r) => r.kind === "in")
+      .reduce((a, r) => a + r.rsd, 0);
+    const sum = lr.length ? toRSD(f && f.paid) + inR : 0;
+    if (lr.length)
+      return {
+        has: true,
+        text: sum
+          ? nf.format(Math.round(sum)) + " RSD uplaćeno"
+          : lr.length +
+            (lr.length % 10 === 1 && lr.length % 100 !== 11
+              ? " stavka"
+              : " stavke") +
+            " u knjizi",
+      };
+    if (f && f.paid && f.paid.amount)
+      return {
+        has: true,
+        text:
+          f.paid.cur === "EUR"
+            ? "€" + nf2.format(f.paid.amount) + " uplaćeno"
+            : nf.format(f.paid.amount) + " RSD uplaćeno",
+      };
+    return { has: !!f, text: "" };
   }
 
   /* General projekta: stranice (notes) sa spaceId = id meseca/projekta */
@@ -3368,6 +3428,20 @@
     if ($("#general").hidden) return;
     const anim = firstGen;
     firstGen = false;
+    /* nav_v2: jedan General po klijentu (notes.js: chub), okvir crta nav2.js */
+    if (view.nv) {
+      const kc = S.clients.find((x) => x.id === view.cid);
+      applyTheme(kc ? kc.id : null);
+      if (!S.ready)
+        $("#gpages").innerHTML =
+          '<div class="nv2-gsk"><span></span><span></span><span></span></div>';
+      else if (!kc)
+        $("#gpages").innerHTML =
+          '<div class="state"><b>Klijent ne postoji</b>Možda je obrisan.<button class="pill" data-go="projects">Nazad na projekte</button></div>';
+      else if (NT && NT.chub)
+        NT.chub(anim, view.cid, { pid: view.pid, ym: view.ym });
+      return;
+    }
     /* otvoren folder je obrisan (npr. neko drugi ga je obrisao): nazad u glavni prikaz */
     if (
       view.fid &&
@@ -3385,7 +3459,12 @@
     if (view.id && String(view.id).startsWith("k:")) {
       $("#genH").hidden = true;
       $("#genId").hidden = false;
-      $("#genBack").dataset.go = kc ? "k-" + kc.id : "projects";
+      /* nav_v2: iz foldera nazad u General klijenta */
+      $("#genBack").dataset.go = kc
+        ? NV && NV.on() && view.fid
+          ? "k-" + kc.id + "/general"
+          : "k-" + kc.id
+        : "projects";
       $("#genBackLbl").textContent = kc ? kc.name : "Projekti";
       applyTheme(kc ? kc.id : null);
       $("#genId").style.setProperty("--c", (kc && kc.color) || "#e1802c");
@@ -3419,7 +3498,9 @@
     $("#genH").hidden = !!view.id;
     $("#genId").hidden = !view.id;
     $("#genBack").dataset.go = view.id
-      ? (it && it.type === "quarter" ? "q-" : "m-") + view.id
+      ? NV && NV.on() && view.fid
+        ? "mg-" + view.id // nav_v2: iz foldera nazad u General klijenta (tog meseca)
+        : (it && it.type === "quarter" ? "q-" : "m-") + view.id
       : "";
     $("#genBackLbl").textContent = view.id
       ? it
@@ -11908,6 +11989,32 @@
       /* folderi Generala: isti dijalog i boje kao folderi u Final Creatives */
       foldDlg: (o) => foldDlg(o),
       foldCols: () => FC_FCOL,
+      nav2: () => !!(NV && NV.on()),
+      NV: () => NV,
+    });
+  /* ---------------- nav_v2 (nav2.js): klijent → alat → mesec, iza flaga ---------------- */
+  if (window.SKNav2 && window.SKGeneral)
+    NV = window.SKNav2({
+      S,
+      esc,
+      SV,
+      nav,
+      route: () => route(),
+      view: () => view,
+      me: () => me,
+      MONTHS,
+      toast,
+      applyTheme,
+      logoOf: (c) => logoOf(c),
+      currentMonthItem,
+      creativesOf: (mid) => creativesOf(mid),
+      reportsOf: (mid) => reportsOf(mid),
+      fcPoster: (c) => fcPoster(c),
+      fcOpenCC: (cid) => fcOpenCC(cid),
+      fcUp: (mid, fid) => fcHashOf(mid, fcUpId(mid, fid)),
+      finLine: (it) => finLine(it),
+      invoicesHtml: (cid) =>
+        NT && NT.invoicesHtml ? NT.invoicesHtml(cid) : "",
     });
   /* ---------------- fakture (fakture.js + fakture-doc.js) ---------------- */
   if (window.SKFakture) {
@@ -14922,6 +15029,21 @@
     del.hidden = !F;
     del.classList.remove("arm");
     del.lastChild.textContent = "Obriši folder";
+    /* nav_v2: „Vidljivo klijentu“ (o.vis = {ok, note}); bez o.vis prekidača nema */
+    let vb = $("#fcFoldVis");
+    if (!vb) {
+      vb = document.createElement("label");
+      vb.id = "fcFoldVis";
+      vb.className = "fcfd-vis";
+      vb.innerHTML =
+        '<input type="checkbox"><span class="fcfd-vt"><b>👁 Vidljivo klijentu</b><small></small></span><i class="ga-sw" aria-hidden="true"></i>';
+      $("#fcFoldC").after(vb);
+    }
+    vb.hidden = !o.vis;
+    vb.querySelector("input").checked = false;
+    vb.querySelector("input").disabled = !(o.vis && o.vis.ok);
+    vb.classList.toggle("off", !(o.vis && o.vis.ok));
+    vb.querySelector("small").textContent = (o.vis && o.vis.note) || "";
     fcFoldPaint();
     a.hidden = false;
     requestAnimationFrame(() => a.classList.add("on"));
@@ -14999,8 +15121,10 @@
       inp.focus();
       return;
     }
+    const vin = $("#fcFoldVis input");
+    const vis = !!(D.vis && vin && vin.checked && !vin.disabled);
     fcCloseFold();
-    D.save(name, D.color);
+    D.save(name, D.color, { vis });
   });
   $("#fcFoldDel").onclick = () => {
     const D = fcFD,

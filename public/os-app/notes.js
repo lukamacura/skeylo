@@ -48,6 +48,9 @@ window.SKNotes = function (X) {
   const spaceOf = (n) => (n && n.spaceId) || null;
   let hubSpace = null,
     hubFid = null; // otvoren folder u hubu (#general~{id}, #mg-{id}~{folder})
+  /* nav_v2: General klijenta (chub) je otvoren; hubMonth = mesec koji se gleda ('YYYY-MM') */
+  let hubV2 = false,
+    hubMonth = null;
   /* prevlačenje stranice, foldera ili fajla (vidi „prevlačenje“ dole); dok traje, hub i lista
      u stranici se ne crtaju ponovo */
   let GD = null;
@@ -2516,7 +2519,11 @@ window.SKNotes = function (X) {
           (f.spaceId || null) === (sp || null) &&
           (pv === undefined || !f.privateTo === !pv),
       )
-      .sort((a, b) => (a.order || 0) - (b.order || 0));
+      .sort((a, b) =>
+        X.nav2()
+          ? (b.createdAt || b.order || 0) - (a.createdAt || a.order || 0)
+          : (a.order || 0) - (b.order || 0),
+      );
   const folderOf = (fid, sp) =>
     (fid && foldersOf(sp).find((f) => f.id === fid)) || null;
   const folderAny = (fid) =>
@@ -2629,8 +2636,11 @@ window.SKNotes = function (X) {
   const pathOf = (n) => trail({ p: n }).map(itName).join(" / ");
   function tile(n, style, withPath) {
     const k = kidsOf(n.id).length;
-    const u = who(n.updatedBy || n.createdBy);
-    const ts = n.updatedAt || n.createdAt;
+    /* nav_v2 General: ko je napravio i kada (redosled je po nastanku) */
+    const u = who(
+      hubV2 ? n.createdBy || n.updatedBy : n.updatedBy || n.createdBy,
+    );
+    const ts = hubV2 ? n.createdAt || n.updatedAt : n.updatedAt || n.createdAt;
     const ex = plainOf(n.md).slice(0, 140);
     const path = withPath ? pathOf(n) : "";
     return `<div class="cptile gtile${S.fresh.has(n.id) ? " new" : ""}" role="button" tabindex="0" data-go="g-${esc(n.id)}" data-gid="${esc(n.id)}" style="${style}">
@@ -2642,27 +2652,32 @@ window.SKNotes = function (X) {
   }
   /* red foldera iznad stranica: fascikla iz koje vire listovi poslednjih stranica */
   function folderRow(FS, roots, anim, own) {
-    const home = homeOf(hubSpace);
     return `<div class="fcfolders${anim ? " enter" : ""}"${own ? " data-gme" : ""}>${FS.map(
-      (F, i) => {
-        const L = roots.filter((n) => fidOf(n) === F.id),
-          FL = filesIn(hubSpace, F.id),
-          nf = subFolders(F.id, hubSpace).length,
-          th = [
-            ...L.map((n) => ({ n, t: n.updatedAt || n.createdAt || 0 })),
-            ...FL.map((x) => ({ x, t: x.createdAt || 0 })),
-          ]
-            .sort((a, b) => b.t - a.t)
-            .slice(0, 3);
-        const cnt =
-          [
-            nf ? nf + " " + foldersWord(nf) : "",
-            L.length ? L.length + " " + pagesWord(L.length) : "",
-            FL.length ? FL.length + " " + filesWord(FL.length) : "",
-          ]
-            .filter(Boolean)
-            .join(" · ") || "prazan";
-        return `<button class="fcf" type="button" data-go="${esc(home + "~" + F.id)}" data-gf="${esc(F.id)}"${F.privateTo ? " data-gpv" : ""} style="--fc:${esc(fcol(F))};--i:${i}" aria-label="Folder ${esc(F.name || "Folder")}, ${esc(cnt)}">
+      (F, i) => folderCard(F, i, roots, hubSpace),
+    ).join("")}</div>`;
+  }
+  /* jedna fascikla; sp = prostor foldera (u Generalu klijenta folderi su iz više prostora),
+     extra = oznake (👁, 📌) i „…“ */
+  function folderCard(F, i, roots, sp, extra) {
+    const home = homeOf(sp);
+    const L = roots.filter((n) => fidOf(n) === F.id),
+      FL = filesIn(sp, F.id),
+      nf = subFolders(F.id, sp).length,
+      th = [
+        ...L.map((n) => ({ n, t: n.updatedAt || n.createdAt || 0 })),
+        ...FL.map((x) => ({ x, t: x.createdAt || 0 })),
+      ]
+        .sort((a, b) => b.t - a.t)
+        .slice(0, 3);
+    const cnt =
+      [
+        nf ? nf + " " + foldersWord(nf) : "",
+        L.length ? L.length + " " + pagesWord(L.length) : "",
+        FL.length ? FL.length + " " + filesWord(FL.length) : "",
+      ]
+        .filter(Boolean)
+        .join(" · ") || "prazan";
+    return `<button class="fcf" type="button" data-go="${esc(home + "~" + F.id)}" data-gf="${esc(F.id)}"${F.privateTo ? " data-gpv" : ""} style="--fc:${esc(fcol(F))};--i:${i}" aria-label="Folder ${esc(F.name || "Folder")}, ${esc(cnt)}">
       <span class="fcf-back" aria-hidden="true"></span>
       <span class="fcf-th" aria-hidden="true">${th
         .map(({ n, x }, k) => {
@@ -2675,10 +2690,8 @@ window.SKNotes = function (X) {
             : `<span class="gsh gsh-f" style="${st};--fx:${fcolor(x)}"><em>${esc(fext(x.name))}</em><b>${esc(baseName(x.name))}</b></span>`;
         })
         .join("")}</span>
-      <span class="fcf-front"><span class="fcf-tx"><span class="fcf-n">${esc(F.name || "Folder")}</span><span class="fcf-c">${esc(cnt)}</span></span></span>
+      <span class="fcf-front"><span class="fcf-tx"><span class="fcf-n">${esc(F.name || "Folder")}</span><span class="fcf-c">${esc(cnt)}</span></span>${extra || ""}</span>
     </button>`;
-      },
-    ).join("")}</div>`;
   }
   /* „nazad“ vodi jedan nivo naviše: u roditeljski folder (i on je cilj za prevlačenje),
      u stranicu u kojoj je folder, ili u sve stranice */
@@ -2702,6 +2715,11 @@ window.SKNotes = function (X) {
   function hub(anim, space, fid) {
     const box = $("#gpages");
     if (!box) return;
+    if (hubV2 && space !== undefined) {
+      hubV2 = false;
+      hubMonth = null;
+      chHtml = "";
+    }
     /* dok se karta nosi, hub se ne crta ponovo (osim ako se menja ekran) */
     if (
       GD &&
@@ -2740,7 +2758,7 @@ window.SKNotes = function (X) {
       const items = [
         ...pages.map((n) => ({ n, t: n.order || n.createdAt || 0 })),
         ...fl.map((x) => ({ x, t: x.order || x.createdAt || 0 })),
-      ].sort((a, b) => a.t - b.t);
+      ].sort((a, b) => (X.nav2() ? b.t - a.t : a.t - b.t)); // nav_v2: novije iznad starijeg
       const k = i0 + items.length + ups.length;
       return {
         n: k + 1,
@@ -2867,6 +2885,550 @@ window.SKNotes = function (X) {
     box.innerHTML = hubHtml = html;
     flipRun(box);
   }
+  /* ---------------- General klijenta (nav_v2) ----------------
+     Jedan General po klijentu: stranice, folderi i fajlovi iz prostora „General“ klijenta (k:{id})
+     i iz svih njegovih perioda, složeni po efektivnom mesecu (general.js). Odozgo: pretraga i
+     „+ Nova strana“ / „+ Folder“, Prikačeno, Planovi (kod Skeyla Projekti), mesec koji se gleda
+     (folderi, pa stranice i fajlovi, novije iznad starijeg), pa Raniji meseci kao kartice.
+     Ništa se ne seli u bazi: prostor ostaje, a „Premesti u mesec“ upisuje samo month.
+     Otvoren folder je stari hub (mg-{prostor}~{folder}). */
+  const GG = window.SKGeneral ? window.SKGeneral.make(S) : null;
+  const YMRX = /^\d{4}-(0[1-9]|1[0-2])$/;
+  function rehub() {
+    if (hubV2 && chArgs) chub(false, chArgs.cid, chArgs.sel);
+    else hub(false);
+  }
+  const vEye = (o) =>
+    GG && GG.clientSees(o)
+      ? `<span class="nv2-eye" title="Klijent vidi ovo u portalu">👁 Klijent vidi</span>`
+      : "";
+  const vPin = (o) =>
+    o.pinned ? `<span class="nv2-pin" title="Prikačeno">📌</span>` : "";
+  const vMore = (k, id) =>
+    `<span class="nv2-more-b" role="button" tabindex="0" data-nvm="${k}:${esc(id)}" aria-label="Opcije" title="Opcije">${SV('<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>', 2)}</span>`;
+  /* oznake na pločici: ubacuju se pre zatvaranja pločice */
+  const withX = (html, x) => html.replace(/<\/div>\s*$/, x + "</div>");
+  const vTile = (n, st) =>
+    withX(
+      tile(n, st),
+      `<span class="nv2-tags">${vPin(n)}</span>${vMore("p", n.id)}`,
+    );
+  const vFile = (f, st) =>
+    withX(
+      fileTile(f, st),
+      `<span class="nv2-tags">${vPin(f)}${vEye(f)}</span>${vMore("x", f.id)}`,
+    );
+  const vFold = (F, i) =>
+    folderCard(
+      F,
+      i,
+      notes().filter((n) => !n.parentId && spaceOf(n) === (F.spaceId || null)),
+      F.spaceId || null,
+      `<span class="nv2-tags">${vPin(F)}${vEye(F)}</span>${vMore("f", F.id)}`,
+    );
+  let chHtml = "",
+    chArgs = null,
+    chq = "",
+    chKey = "";
+  function chub(anim, cid, sel) {
+    const box = $("#gpages");
+    if (!box || !GG) return;
+    if (GD) {
+      GD.pend = true;
+      return;
+    }
+    const NV = X.NV();
+    const c = S.clients.find((x) => x.id === cid);
+    if (!NV || !c) return;
+    chArgs = { cid, sel };
+    const items = S.items.filter((i) => i.clientId === cid);
+    const intl = c.kind === "internal";
+    const curYm = NV.curGenYm(cid);
+    const selIt = sel.pid ? items.find((i) => i.id === sel.pid) || null : null;
+    const selYm = selIt ? null : sel.ym || curYm;
+    const key = cid + "|" + (selIt ? selIt.id : selYm);
+    if (key !== chKey) {
+      chKey = key;
+      chq = "";
+      chHtml = "";
+    }
+    hubV2 = true;
+    hubFid = null;
+    /* nova stranica, folder i fajl idu u General klijenta (sa mesecom koji se gleda),
+       a iz kartice kvartala ili projekta u taj period, kao do sada */
+    hubSpace = selIt ? selIt.id : "k:" + cid;
+    hubMonth = selIt ? null : selYm;
+    hubHtml = "";
+    if (!box.querySelector(":scope > #nvgTop")) {
+      chHtml = "";
+      box.innerHTML = `<div id="nvgTop" class="nv2-gbar"><label class="nv2-search">${SV('<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>', 2.2)}<span class="sr">Pretraga</span><input id="nvgq" type="search" placeholder="Pretraži General..." autocomplete="off" enterkeyhint="search"></label><div class="nv2-gact"><button class="pill solid" type="button" data-nvg="page">${I.plus}<span>Nova strana</span></button><button class="pill" type="button" data-nvg="fold">${I.plus}<span>Folder</span></button><button class="pill" type="button" data-nvg="file" title="Otpremi fajl">${FI.up}<span>Fajl</span></button></div></div><div id="nvgBody"></div>`;
+    }
+    const qi = $("#nvgq");
+    if (qi && qi.value !== chq && document.activeElement !== qi) qi.value = chq;
+    const body = $("#nvgBody");
+    const sps = new Set(["k:" + cid, ...items.map((i) => i.id)]);
+    const inC = (o) => sps.has(o.spaceId || "");
+    const pages = notes().filter(
+      (n) => inC(n) && !n.parentId && n.view !== "meetings" && !fidOf(n),
+    );
+    const folders = (S.noteFolders || []).filter(
+      (F) => inC(F) && !fUp(F) && F.kind !== "invoices",
+    );
+    const files = allFiles().filter((f) => inC(f) && !ffidOf(f));
+    const placeKey = (o, isN) => {
+      const p = GG.placeOf(o, isN);
+      return p.pid ? "p:" + p.pid : "m:" + p.ym;
+    };
+    /* sve stavke po mestu (mesec ili period), bez prikačenih */
+    const by = new Map();
+    const put = (k, o) => {
+      if (!by.has(k)) by.set(k, { pages: [], folders: [], files: [] });
+      by.get(k)[o.kind].push(o.o);
+    };
+    pages.forEach(
+      (n) => !n.pinned && put(placeKey(n, true), { kind: "pages", o: n }),
+    );
+    folders.forEach(
+      (F) => !F.pinned && put(placeKey(F), { kind: "folders", o: F }),
+    );
+    files.forEach(
+      (f) => !f.pinned && put(placeKey(f), { kind: "files", o: f }),
+    );
+    const sizeOf = (k) => {
+      const b = by.get(k);
+      return b ? b.pages.length + b.folders.length + b.files.length : 0;
+    };
+    /* broj strana (sa podstranicama) za karticu */
+    const pagesIn = (k) =>
+      notes().filter(
+        (n) =>
+          inC(n) &&
+          n.view !== "meetings" &&
+          !rootOf(n).pinned &&
+          placeKey(n, true) === k,
+      ).length;
+    const d = (i) =>
+      anim
+        ? `animation-delay:${adl(0.1 + Math.min(i, 12) * 0.04)}s`
+        : "animation:none";
+    const byNewest = (a, b) =>
+      (b.createdAt || b.order || 0) - (a.createdAt || a.order || 0);
+    const mName = (ym) => NV.ymLabel(ym).split(" ")[0];
+    const lbl = (ym) => {
+      const y = ym.slice(0, 4);
+      return `<b>${esc(mName(ym))}</b><span>${esc(y)}</span>`;
+    };
+    const cardOf = (k, go, title, i) => {
+      const b = by.get(k) || { pages: [], folders: [], files: [] };
+      const np = pagesIn(k),
+        nfo = b.folders.length,
+        nfi = b.files.length;
+      const line =
+        [
+          np ? np + " " + plural(np, "strana", "strane", "strana") : "",
+          nfo ? nfo + " " + foldersWord(nfo) : "",
+          nfi ? nfi + " " + filesWord(nfi) : "",
+        ]
+          .filter(Boolean)
+          .join(" · ") || "prazno";
+      return `<button class="nv2-card" type="button" data-go="${esc(go)}" data-nv-arch="1" style="--i:${i}">
+        <span class="nv2-ct">${title}</span>
+        <span class="nv2-cn">${esc(line)}</span>
+        ${NV.papers(
+          b.pages
+            .slice()
+            .sort(byNewest)
+            .slice(0, 3)
+            .map((n) => n.title || "Bez naslova"),
+        )}
+      </button>`;
+    };
+    const gpath = (it) => NV.toolPath(cid, "general", it);
+    let html = "";
+    const q = chq.trim();
+    if (q) {
+      html =
+        `<div class="gsec"><h2>Pretraga</h2></div>` + NV.searchHtml(q, cid);
+    } else {
+      const isCur = !selIt && selYm === curYm;
+      /* 2. Prikačeno (samo na glavnom prikazu) */
+      if (isCur) {
+        const pin = [
+          ...pages.filter((n) => n.pinned).map((o) => ({ k: "p", o })),
+          ...folders.filter((F) => F.pinned).map((o) => ({ k: "f", o })),
+          ...files.filter((f) => f.pinned).map((o) => ({ k: "x", o })),
+        ].sort((a, b) => (b.o.pinnedAt || 0) - (a.o.pinnedAt || 0));
+        if (pin.length)
+          html += `<div class="gsec"><h2>📌 Prikačeno</h2></div><div class="nv2-pinrow">${pin
+            .map((x, i) =>
+              x.k === "p"
+                ? vTile(x.o, d(i))
+                : x.k === "x"
+                  ? vFile(x.o, d(i))
+                  : `<div class="fcfolders nv2-pf">${vFold(x.o, i)}</div>`,
+            )
+            .join("")}</div>`;
+        /* 3. Planovi: tekući i sledeći kvartal; kod Skeyla projekti */
+        const curIx = window.SKGeneral.ymNum(curYm);
+        const plans = intl
+          ? NV.projectsOf(cid).filter((p) => sizeOf("p:" + p.id))
+          : items
+              .filter((p) => p.type === "quarter" && p.year && p.month)
+              .filter((p) => {
+                const a = p.year * 12 + (p.month - 1);
+                return curIx < a + 6 && curIx >= a - 3 && sizeOf("p:" + p.id);
+              })
+              .sort((a, b) => a.year * 12 + a.month - (b.year * 12 + b.month));
+        if (plans.length)
+          html += `<div class="gsec"><h2>${intl ? "Projekti" : "Planovi"}</h2></div><div class="nv2-cards">${plans
+            .map((p, i) =>
+              cardOf(
+                "p:" + p.id,
+                gpath(p),
+                `<b>${esc(p.title || "Plan")}</b>`,
+                i,
+              ),
+            )
+            .join("")}</div>`;
+      }
+      /* 4. mesec (ili period) koji se gleda: zaglavlje, folderi, pa stranice i fajlovi */
+      const sk = selIt ? "p:" + selIt.id : "m:" + selYm;
+      const b = by.get(sk) || { pages: [], folders: [], files: [] };
+      const later = [...by.keys()]
+        .filter((k) => k.startsWith("m:") && k.slice(2) > curYm)
+        .sort();
+      const allMonths = [...by.keys()]
+        .filter((k) => k.startsWith("m:") && k.slice(2) < curYm && k.slice(2))
+        .map((k) => k.slice(2))
+        .sort()
+        .reverse();
+      const pill = isCur
+        ? '<span class="nv2-pill cur">tekući</span>'
+        : selIt
+          ? `<span class="nv2-pill arch">${selIt.type === "quarter" ? "plan" : selIt.type === "project" ? "projekat" : "arhiva"}</span>`
+          : selYm > curYm
+            ? '<span class="nv2-pill arch">sledeći</span>'
+            : '<span class="nv2-pill arch">arhiva</span>';
+      const right = isCur
+        ? (later.length
+            ? `<button class="nv2-lnk" type="button" data-go="${esc(NV.toolPath(cid, "general") + "/" + later[0].slice(2))}">Sledeći: ${esc(NV.ymLabel(later[0].slice(2)))} →</button>`
+            : "") +
+          (allMonths.length
+            ? `<button class="nv2-lnk" type="button" data-nv-down>Raniji meseci ${SV('<path d="M12 5v14M6 13l6 6 6-6"/>', 2.2)}</button>`
+            : "")
+        : `<button class="pill nv2-curbtn" type="button" data-go="${esc(NV.toolPath(cid, "general"))}" data-nv-cur>${intl ? "General" : "Tekući mesec"}</button>`;
+      const title = selIt
+        ? esc(selIt.title || "Period")
+        : `${esc(mName(selYm))} <span>${esc(selYm.slice(0, 4))}</span>`;
+      html += `<div class="nv2-ph"><h1 class="nv2-pt">${title}</h1>${pill}<span class="nv2-sp"></span>${right}</div>`;
+      const FS = b.folders.slice().sort(byNewest);
+      const list = [
+        ...b.pages.map((n) => ({ n, t: n.createdAt || n.order || 0 })),
+        ...b.files.map((x) => ({ x, t: x.createdAt || x.order || 0 })),
+      ].sort((a, b2) => b2.t - a.t);
+      if (FS.length)
+        html += `<div class="fcfolders nv2-gf${anim ? " enter" : ""}">${FS.map((F, i) => vFold(F, i)).join("")}</div>`;
+      const ups = [...UP.values()].filter(
+        (u) => (u.spaceId || null) === hubSpace && !u.folderId,
+      );
+      if (list.length || ups.length)
+        html += `<div class="cpgrid gpgrid nv2-glist">${list
+          .map((it, i) =>
+            it.n ? vTile(it.n, d(i + 1)) : vFile(it.x, d(i + 1)),
+          )
+          .join(
+            "",
+          )}${ups.map((u, i) => fileTile(u, d(list.length + i + 1), u)).join("")}</div>`;
+      if (!FS.length && !list.length && !ups.length)
+        html += `<div class="nv2-empty"><span>${
+          selIt
+            ? "Nema strana u ovom periodu"
+            : "Nema strana u " + esc(NV.monthLoc(selYm))
+        }</span><button class="pill solid" type="button" data-nvg="page">${I.plus}<span>Nova strana</span></button></div>`;
+      /* 5. Raniji meseci, pa ciklusi i prošli kvartali (i projekti kad se gleda projekat) */
+      const months = allMonths.filter((ym) => ym !== selYm);
+      const others = items
+        .filter(
+          (p) =>
+            (p.type === "cycle" ||
+              p.type === "quarter" ||
+              p.type === "project") &&
+            sizeOf("p:" + p.id) &&
+            !(selIt && p.id === selIt.id),
+        )
+        .filter((p) => {
+          if (p.type === "project") return !isCur;
+          if (p.type !== "quarter") return true;
+          const a = p.year * 12 + (p.month - 1),
+            ix = window.SKGeneral.ymNum(curYm);
+          return !isCur || !(ix < a + 6 && ix >= a - 3);
+        })
+        .sort((a, b2) =>
+          a.type !== b2.type
+            ? a.type === "quarter"
+              ? -1
+              : 1
+            : (b2.year || 0) * 12 +
+                (b2.month || 0) -
+                ((a.year || 0) * 12 + (a.month || 0)) ||
+              String(b2.title).localeCompare(String(a.title), "sr", {
+                numeric: true,
+              }),
+        );
+      if (months.length || others.length) {
+        let i = 0;
+        html += `<section class="nv2-arch nv2-garch"><h2 class="nv2-h">Raniji meseci</h2>${
+          months.length
+            ? `<div class="nv2-cards">${months.map((ym) => cardOf("m:" + ym, NV.toolPath(cid, "general") + "/" + ym, lbl(ym), i++)).join("")}</div>`
+            : ""
+        }${
+          others.length
+            ? `<h3 class="nv2-h3">${intl ? "Projekti" : "Ciklusi i kvartali"}</h3><div class="nv2-cards">${others.map((p) => cardOf("p:" + p.id, gpath(p), `<b>${esc(p.title || "Period")}</b>`, i++)).join("")}</div>`
+            : ""
+        }</section>`;
+      }
+    }
+    if (html === chHtml && body.firstChild) return;
+    body.innerHTML = chHtml = html;
+    flipRun(body);
+  }
+  document.addEventListener("input", (e) => {
+    if (e.target.id !== "nvgq") return;
+    chq = e.target.value;
+    rehub();
+  });
+  /* + Nova strana / + Folder / Fajl */
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-nvg]");
+    if (!b || !hubV2) return;
+    const k = b.dataset.nvg;
+    if (k === "page") createAndOpen(null, false);
+    else if (k === "file") pickInto(false);
+    else newFolder({ v2: true });
+  });
+  /* „…“ na stranici, folderu i fajlu: Prikači / Otkači, Premesti u mesec, Premesti u folder, Otvori */
+  let vmenu = null;
+  function closeVm() {
+    if (vmenu) {
+      vmenu.remove();
+      vmenu = null;
+    }
+  }
+  const vObj = (k, id) =>
+    k === "p"
+      ? { col: "notes", o: noteOf(id) }
+      : k === "f"
+        ? { col: "noteFolders", o: folderAny(id) }
+        : { col: "files", o: fileOf(id) };
+  function vMenu(anchor, k, id, kb) {
+    closeVm();
+    const { col, o } = vObj(k, id);
+    if (!o) return;
+    const M = (vmenu = document.createElement("div"));
+    M.className = "pop nmenu gamenu nv2-vm";
+    M.setAttribute("role", "menu");
+    const main = () =>
+      `<button type="button" role="menuitem" data-vm="pin">📌<span>${o.pinned ? "Otkači" : "Prikači"}</span></button>` +
+      `<button type="button" role="menuitem" data-vm="month">${SV('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>')}<span>Premesti u mesec</span></button>` +
+      `<button type="button" role="menuitem" data-vm="fold">${I.fold}<span>Premesti u folder</span></button>` +
+      `<div class="nm-sep"></div><button type="button" role="menuitem" data-vm="open">${SV('<path d="M7 17 17 7M9 7h8v8"/>')}<span>Otvori</span></button>`;
+    M.innerHTML = main();
+    M.k = k;
+    M.id = id;
+    document.body.appendChild(M);
+    const place = () => {
+      const r = anchor.getBoundingClientRect(),
+        W = Math.min(250, innerWidth - 16);
+      M.style.width = W + "px";
+      const h = M.offsetHeight;
+      M.style.left =
+        Math.max(8, Math.min(r.right - W, innerWidth - W - 8)) + "px";
+      M.style.top =
+        Math.max(
+          8,
+          r.bottom + 6 + h > innerHeight - 8 ? r.top - h - 6 : r.bottom + 6,
+        ) + "px";
+    };
+    M.place = place;
+    place();
+    if (kb) M.querySelector("button").focus();
+  }
+  /* upis sa „Poništi“ (lokalno odmah, pa baza) */
+  function vSet(col, o, patch, msg) {
+    const was = {};
+    for (const key of Object.keys(patch))
+      was[key] = o[key] === undefined ? null : o[key];
+    const p = api.upd(col, o.id, patch);
+    rehub();
+    p.then(
+      () =>
+        toast(msg, () => {
+          api.upd(col, o.id, was).catch((er) => toast(errMsg(er)));
+          rehub();
+        }),
+      (er) => {
+        Object.assign(o, was);
+        rehub();
+        toast(errMsg(er));
+      },
+    );
+  }
+  function vMonths(o) {
+    const NV = X.NV(),
+      cid = chArgs && chArgs.cid;
+    if (!NV || !cid) return [];
+    const yms = new Set(
+      S.items
+        .filter((i) => i.clientId === cid && i.type === "month" && i.year)
+        .map((i) => window.SKGeneral.ymOf(i)),
+    );
+    yms.add(NV.curGenYm(cid));
+    const p = GG.placeOf(o, !!(o.title !== undefined && o.md !== undefined));
+    return [...yms]
+      .sort()
+      .reverse()
+      .map((ym) => ({ ym, on: p.ym === ym }));
+  }
+  document.addEventListener(
+    "click",
+    (e) => {
+      const t = e.target.closest("[data-nvm]");
+      if (t && $("#gpages").contains(t)) {
+        e.preventDefault();
+        e.stopPropagation();
+        const [k, ...r] = t.dataset.nvm.split(":");
+        const id = r.join(":");
+        if (vmenu && vmenu.id === id) closeVm();
+        else vMenu(t, k, id, e.detail === 0);
+        return;
+      }
+      const b = vmenu && e.target.closest("[data-vm]");
+      if (!b) {
+        if (vmenu && !vmenu.contains(e.target)) closeVm();
+        return;
+      }
+      if (!vmenu.contains(b)) return;
+      const { col, o } = vObj(vmenu.k, vmenu.id);
+      const act = b.dataset.vm;
+      if (!o) return closeVm();
+      if (act === "pin") {
+        closeVm();
+        vSet(
+          col,
+          o,
+          o.pinned
+            ? { pinned: false, pinnedAt: null }
+            : { pinned: true, pinnedAt: Date.now() },
+          o.pinned ? "Otkačeno" : "Prikačeno na vrh Generala",
+        );
+      } else if (act === "open") {
+        const k = vmenu.k;
+        closeVm();
+        if (k === "p") X.nav("g-" + o.id);
+        else if (k === "f") X.nav(homeOf(o.spaceId || null) + "~" + o.id);
+        else openFv(o.id, [o.id]);
+      } else if (act === "month") {
+        const L = vMonths(o);
+        vmenu.innerHTML =
+          `<div class="nv2-vmh">Premesti u mesec</div>` +
+          L.map(
+            (m) =>
+              `<button type="button" role="menuitemradio" aria-checked="${m.on}" data-vm="ym" data-ym="${m.ym}"${m.on ? " disabled" : ""}><span>${esc(X.NV().ymLabel(m.ym))}</span>${m.on ? "<i>✓</i>" : ""}</button>`,
+          ).join("");
+        vmenu.place();
+      } else if (act === "ym") {
+        const ym = b.dataset.ym;
+        closeVm();
+        if (YMRX.test(ym))
+          vSet(col, o, { month: ym }, "Premešteno u " + X.NV().ymLabel(ym));
+      } else if (act === "fold") {
+        const k = vmenu.k;
+        const sp = o.spaceId || null;
+        const L = folderList(sp, !!o.privateTo, (F) =>
+          k === "f"
+            ? F.id === o.id ||
+              trail({ f: F }).some((q) => q.f && q.f.id === o.id)
+            : false,
+        );
+        vmenu.innerHTML =
+          `<div class="nv2-vmh">Premesti u folder</div>` +
+          (L.length
+            ? L.map(
+                ({ F, path }) =>
+                  `<button type="button" role="menuitem" data-vm="fid" data-fid="${esc(F.id)}"><span class="fm-c" style="--fc:${esc(fcol(F))}"></span><span>${esc(path)}</span></button>`,
+              ).join("")
+            : `<div class="nv2-vmh dim">U ovom prostoru nema foldera. Folder za ovu stavku napravi u istom mesecu.</div>`);
+        vmenu.place();
+      } else if (act === "fid") {
+        const k = vmenu.k,
+          F = folderAny(b.dataset.fid);
+        closeVm();
+        if (!F) return;
+        if (k === "p") movePage(o, { f: F });
+        else if (k === "f") moveFolder(o, { f: F });
+        else moveFile(o, F.id);
+      }
+    },
+    true,
+  );
+  document.addEventListener(
+    "keydown",
+    (e) => {
+      const t =
+        (e.key === "Enter" || e.key === " ") && e.target.closest("[data-nvm]");
+      if (t) {
+        e.preventDefault();
+        e.stopPropagation();
+        t.click();
+      } else if (vmenu && e.key === "Escape") {
+        e.stopPropagation();
+        closeVm();
+      }
+    },
+    true,
+  );
+  addEventListener("hashchange", closeVm);
+  addEventListener("resize", closeVm);
+  /* Fakture (folder kind = invoices) u Finances klijenta: fajlovi od najnovijeg */
+  function invoicesHtml(cid) {
+    const sps = new Set([
+      "k:" + cid,
+      ...S.items.filter((i) => i.clientId === cid).map((i) => i.id),
+    ]);
+    const roots = (S.noteFolders || []).filter(
+      (F) => F.kind === "invoices" && sps.has(F.spaceId || ""),
+    );
+    if (!roots.length) return "";
+    const ids = new Set(roots.map((F) => F.id));
+    for (let k = 0, grew = true; grew && k < 15; k++) {
+      grew = false;
+      for (const F of S.noteFolders || [])
+        if (F.folderId && ids.has(F.folderId) && !ids.has(F.id)) {
+          ids.add(F.id);
+          grew = true;
+        }
+    }
+    const L = allFiles()
+      .filter((f) => ids.has(f.folderId))
+      .sort(byNew);
+    const F0 = roots[0];
+    return `<section class="nv2-fak"><div class="nv2-fakh"><h2>Fakture</h2><span>${L.length} ${filesWord(L.length)}</span><span class="nv2-sp"></span><button class="pill" type="button" data-go="${esc(homeOf(F0.spaceId || null) + "~" + F0.id)}">Otvori folder</button></div>${
+      L.length
+        ? `<div class="cpgrid gpgrid nv2-glist">${L.map((f) => fileTile(f, "animation:none")).join("")}</div>`
+        : `<div class="state">Još nema faktura.</div>`
+    }</section>`;
+  }
+  document.addEventListener("click", (e) => {
+    const fe = e.target.closest(".nv2-fak [data-file]");
+    if (!fe) return;
+    openFv(
+      fe.dataset.file,
+      [...document.querySelectorAll(".nv2-fak [data-file]")].map(
+        (x) => x.dataset.file,
+      ),
+    );
+  });
+
   /* priv: nova stranica u "Samo za tebe"; podstranica nasleđuje privatnost roditelja;
      glavna stranica napravljena u otvorenom folderu ide u taj folder (i njegovu privatnost) */
   async function newPage(parentId, priv) {
@@ -2887,6 +3449,14 @@ window.SKNotes = function (X) {
             ? me().id
             : null,
       ...(F ? { folderId: F.id } : {}),
+      /* nav_v2: stranica u Generalu klijenta pripada mesecu koji se gleda */
+      ...(hubV2 &&
+      hubMonth &&
+      !parentId &&
+      !F &&
+      String(hubSpace).startsWith("k:")
+        ? { month: hubMonth }
+        : {}),
       order: now,
       createdAt: now,
       createdBy: me() ? me().id : null,
@@ -8085,7 +8655,7 @@ window.SKNotes = function (X) {
 
   /* ---------------- folderi: pravljenje, uređivanje, premeštanje ---------------- */
   function foldUI() {
-    if (!$("#general").hidden) hub(false);
+    if (!$("#general").hidden) rehub();
     const p = rendered && !isScript() && noteOf(rendered);
     if (p) {
       head(p);
@@ -8244,7 +8814,7 @@ window.SKNotes = function (X) {
   /* move: stranica koja odmah ide u novi folder (meni stranice, folder u korenu);
      inF / inP: folder u folderu / u stranici (privatnost i prostor od njih);
      priv: folder u korenu, u „Samo za tebe“ */
-  function newFolder({ move, priv, inF, inP } = {}) {
+  function newFolder({ move, priv, inF, inP, v2 } = {}) {
     const host = move || inP,
       sp = host ? spaceOf(host) : inF ? inF.spaceId || null : hubSpace,
       pv = host
@@ -8260,16 +8830,40 @@ window.SKNotes = function (X) {
         : inP
           ? pageFolders(inP.id, sp)
           : rootFolders(sp);
+    /* nav_v2: „Vidljivo klijentu“ pravi folder u prostoru meseca (portal: meseci od 2026-12);
+       inače interni folder u Generalu klijenta, sa mesecom koji se gleda */
+    const inK = v2 && hubV2 && String(sp || "").startsWith("k:"),
+      mIt =
+        inK &&
+        hubMonth &&
+        S.items.find(
+          (i) =>
+            i.clientId === String(sp).slice(2) &&
+            i.type === "month" &&
+            i.year &&
+            window.SKGeneral.ymOf(i) === hubMonth,
+        ),
+      visOk = !!mIt && mIt.year * 100 + mIt.month >= window.SKGeneral.GEN_FROM;
     X.foldDlg({
       color: cols[sibs.length % cols.length],
-      save: async (name, color) => {
+      vis: inK
+        ? {
+            ok: visOk,
+            note: visOk
+              ? "Folder i fajlovi u njemu se vide u portalu klijenta."
+              : "Klijent vidi foldere samo u mesecima od decembra 2026.",
+          }
+        : null,
+      save: async (name, color, opt) => {
         const id = "f" + Math.random().toString(36).slice(2, 11),
-          now = Date.now();
+          now = Date.now(),
+          vis = !!(opt && opt.vis && visOk);
         try {
           await api.set("noteFolders", id, {
             name,
             color,
-            spaceId: sp,
+            spaceId: vis ? mIt.id : sp,
+            ...(inK && !vis && hubMonth ? { month: hubMonth } : {}),
             ...(pv ? { privateTo: pv } : {}),
             ...(inF ? { folderId: inF.id } : {}),
             ...(inP ? { pageId: inP.id } : {}),
@@ -8286,7 +8880,7 @@ window.SKNotes = function (X) {
         else
           toast(
             `Folder „${name}“ je spreman.`,
-            () => X.nav(homeOf(sp) + "~" + id),
+            () => X.nav(homeOf(vis ? mIt.id : sp) + "~" + id),
             "Otvori",
           );
       },
@@ -8804,6 +9398,11 @@ window.SKNotes = function (X) {
         folderId: F ? fid : null,
         spaceId: sp,
         privateTo: pv,
+        /* nav_v2: fajl u Generalu klijenta pripada mesecu koji se gleda */
+        month:
+          hubV2 && hubMonth && !F && String(sp || "").startsWith("k:")
+            ? hubMonth
+            : null,
         p: 0,
         preview:
           fkind(file) === "img" && !/heic|heif|tiff/i.test(file.type)
@@ -8900,6 +9499,7 @@ window.SKNotes = function (X) {
         folderId: u.folderId,
         spaceId: u.spaceId,
         ...(u.privateTo ? { privateTo: u.privateTo } : {}),
+        ...(u.month ? { month: u.month } : {}),
         order: now,
         createdAt: now,
         createdBy: me() ? me().id : null,
@@ -9403,7 +10003,7 @@ window.SKNotes = function (X) {
       .then((u) => {
         if (!u) return;
         usage = u;
-        if (!$("#general").hidden) hub(false);
+        if (!$("#general").hidden) rehub();
       })
       .catch(() => {});
   }
@@ -9904,7 +10504,7 @@ window.SKNotes = function (X) {
     });
   }
   const redraw = () => {
-    if (!$("#general").hidden) hub(false);
+    if (!$("#general").hidden) rehub();
     paintKids();
   };
 
@@ -10260,5 +10860,16 @@ window.SKNotes = function (X) {
     t.style.setProperty("--my", e.clientY - r.top + "px");
   });
 
-  return { hub, open, sync, leave, flush, focusTop, hubOf, fvSync };
+  return {
+    hub,
+    chub,
+    invoicesHtml,
+    open,
+    sync,
+    leave,
+    flush,
+    focusTop,
+    hubOf,
+    fvSync,
+  };
 };
