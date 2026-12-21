@@ -1593,3 +1593,223 @@
 .kl-agtt svg {
   margin: 0;
 }
+
+/* ---------- prevlačenje i brzi unos (kalendar.js) ---------- */
+#klMain .kl-col,
+#klMain .kl-adc,
+#klMain .kl-ev,
+#calMain .cchip.kl-mc {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+body[data-kldrag] * {
+  -webkit-user-select: none;
+  user-select: none;
+}
+body[data-kldrag="move"] *,
+body[data-kldrag="admove"] *,
+body[data-kldrag="mmove"] * {
+  cursor: grabbing !important;
+}
+body[data-kldrag="size"] * {
+  cursor: ns-resize !important;
+}
+body[data-kldrag="new"] *,
+body[data-kldrag="adnew"] *,
+body[data-kldrag="mnew"] * {
+  cursor: crosshair !important;
+}
+.kl-ev.kl-ghost {
+  z-index: 6;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--c) 46%, var(--surface));
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--c) 75%, transparent),
+    0 12px 28px -12px rgba(0, 0, 0, 0.8);
+  filter: none;
+  transition: none;
+}
+.kl-ev.kl-ghost.kl-hot,
+.kl-float.kl-hot {
+  --c: var(--bad);
+  --ec: var(--bad);
+  background: color-mix(in srgb, var(--bad) 40%, var(--surface));
+  box-shadow:
+    inset 0 0 0 1.5px var(--bad),
+    0 12px 28px -12px rgba(0, 0, 0, 0.8);
+}
+.kl-ev.kl-dragging,
+.kl-ad.kl-dragging,
+.cchip.kl-mc.kl-dragging {
+  opacity: 0.35;
+}
+.kl-rzh {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 7px;
+  cursor: ns-resize;
+}
+.kl-rzh::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 2px;
+  width: 18px;
+  height: 3px;
+  margin-left: -9px;
+  border-radius: 2px;
+  background: currentColor;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.kl-ev:hover .kl-rzh::after {
+  opacity: 0.5;
+}
+@media (hover: none) {
+  .kl-rzh {
+    height: 12px;
+  }
+}
+.kl-adc.kl-adsel {
+  background: color-mix(in srgb, var(--orange) 20%, transparent);
+  box-shadow: inset 0 0 0 1.5px
+    color-mix(in srgb, var(--orange) 70%, transparent);
+}
+#calMain .cday.kl-msel {
+  border-color: var(--orange);
+  background: color-mix(in srgb, var(--orange) 14%, var(--ink));
+  box-shadow: 0 0 0 1px var(--orange);
+}
+.kl-adc.kl-adsel.kl-hotc,
+#calMain .cday.kl-msel.kl-hotc {
+  border-color: var(--bad);
+  background: color-mix(in srgb, var(--bad) 16%, var(--ink));
+  box-shadow: inset 0 0 0 1.5px var(--bad);
+}
+.kl-float {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 95;
+  margin: 0;
+  pointer-events: none;
+  opacity: 0.95;
+  box-shadow: 0 14px 30px -12px rgba(0, 0, 0, 0.8);
+  will-change: transform;
+}
+
+/* izbor "samo ovaj / ovaj i sledeći / svi" posle prevlačenja ponavljajuće obaveze */
+.kl-dsc {
+  display: grid;
+  gap: 6px;
+  margin-top: 4px;
+}
+.kl-dsc button {
+  padding: 9px 12px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+}
+.kl-dsc button:hover,
+.kl-dsc button:focus-visible {
+  border-color: color-mix(in srgb, var(--orange) 55%, transparent);
+}
+.kl-dsc .kl-dsx {
+  background: none;
+  border-color: transparent;
+  color: var(--muted);
+  text-align: center;
+}
+
+/* brzi unos pored termina */
+.kl-qe {
+  position: fixed;
+  z-index: 92;
+  display: grid;
+  gap: 10px;
+  padding: 16px;
+  border-radius: 18px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: 0 28px 70px -24px rgba(0, 0, 0, 0.75);
+  opacity: 0;
+  transform: translateY(6px) scale(0.98);
+  transform-origin: top left;
+  transition:
+    opacity 0.18s,
+    transform 0.28s var(--ease);
+}
+.kl-qe.open {
+  opacity: 1;
+  transform: none;
+}
+.kl-qti {
+  width: 100%;
+  border: 0;
+  border-bottom: 2px solid var(--line);
+  border-radius: 0;
+  background: none;
+  padding: 4px 2px 8px;
+  font: inherit;
+  font-size: 20px;
+  font-weight: 650;
+  color: inherit;
+  outline: none;
+  transition: border-color 0.2s;
+}
+.kl-qti:focus {
+  border-bottom-color: var(--orange);
+}
+.kl-qt {
+  font-size: 13px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.kl-qw {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 9px 11px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--bad) 14%, transparent);
+  color: #ffb3a8;
+  font-size: 13px;
+  line-height: 1.35;
+}
+.kl-qw svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  margin-top: 1px;
+}
+.kl-qe .kl-err:empty {
+  display: none;
+}
+.kl-qb {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.kl-qe.kl-qs {
+  left: 10px;
+  right: 10px;
+  bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+  transform-origin: bottom center;
+  transform: translateY(16px);
+}
+.kl-qe.kl-qs.open {
+  transform: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .kl-qe,
+  .kl-qe.kl-qs {
+    transition: none;
+    transform: none;
+  }
+}

@@ -311,8 +311,9 @@ window.SKKal = function (X) {
     return {
       cls,
       c: colOf(x.p),
+      /* kls/kle (i kld/klde za ceo dan) = ova instanca, za prevlačenje */
       data: mine
-        ? `data-klev="${esc(x.ev.id)}" data-kli="${esc(x.inst)}"`
+        ? `data-klev="${esc(x.ev.id)}" data-kli="${esc(x.inst)}" data-kls="${x.s}" data-kle="${x.e}"${x.allDay ? ` data-kld="${esc(x.date)}" data-klde="${esc(x.endDate)}"` : ""}`
         : `data-klbusy="${esc(x.ev.id)}" data-klp="${esc(x.p)}" data-kli="${esc(x.inst)}"`,
       title: `${cfs.length ? `<i class="kl-wi">${I.warn}</i>` : ""}${who}${lock}${rep}<span>${esc(ev.title || "Zauzet")}</span>`,
       sub: x.allDay
@@ -333,11 +334,18 @@ window.SKKal = function (X) {
   /* ---------------- stranica Kalendar ---------------- */
 
   const HH = 44; // px po satu
-  let drag = null;
+  let drag = null,
+    qe = null, // brzi unos (posle prevlačenja po praznom)
+    hold = false, // čeka se izbor "samo ovaj / svi" ili upis posle prevlačenja
+    pend = false; // crtanje je preskočeno dok traje prevlačenje: nacrtaj kad se završi
   function render() {
     const page = $("#cal");
     if (!page || page.hidden) return;
-    if (drag) return;
+    if (drag || qe || hold) {
+      pend = true;
+      return;
+    }
+    pend = false;
     let bar = $("#klBar"),
       main = $("#klMain");
     if (!bar) return;
@@ -513,7 +521,12 @@ window.SKKal = function (X) {
               L = ind ? 18 : 0;
             const left = `calc(${L}% + ${((100 - L) * col) / n}% + 2px)`,
               width = `calc(${(100 - L) / n}% - 4px)`;
-            return `<div class="kl-ev ${v.cls}${h < 30 ? " kl-sm" : h < 60 ? " kl-md" : ""}${ind ? " kl-over" : ""}" style="top:${(a / 60) * HH + 1}px;height:${h}px;left:${left};width:${width};--c:${v.c}" ${v.data} title="${esc(v.tip)}"><b>${v.title}</b>${v.sub ? `<small>${esc(v.sub)}</small>` : ""}${v.cfl || ""}</div>`;
+            /* donja ivica moje obaveze menja trajanje (samo u koloni gde se obaveza završava) */
+            const rzh =
+              x.k === "mine" && x.e <= we
+                ? '<i class="kl-rzh" aria-hidden="true"></i>'
+                : "";
+            return `<div class="kl-ev ${v.cls}${h < 30 ? " kl-sm" : h < 60 ? " kl-md" : ""}${ind ? " kl-over" : ""}" style="top:${(a / 60) * HH + 1}px;height:${h}px;left:${left};width:${width};--c:${v.c}" ${v.data} title="${esc(v.tip)}"><b>${v.title}</b>${v.sub ? `<small>${esc(v.sub)}</small>` : ""}${v.cfl || ""}${rzh}</div>`;
           })
           .join(
             "",
@@ -724,7 +737,7 @@ window.SKKal = function (X) {
     let date = o.date || st.date,
       from = o.from || "09:00",
       to = o.to || "10:00",
-      dateTo = date,
+      dateTo = o.dateTo && o.dateTo >= date ? o.dateTo : date,
       allDay = !!o.allDay;
     if (master) {
       allDay = !!master.allDay;
@@ -1060,8 +1073,12 @@ window.SKKal = function (X) {
       ...ops.patch.map((x) => x.id),
       ...ops.del,
     ];
+    /* kopije: api.upd menja lokalni zapis na licu mesta, pa bi "Poništi" vratio već izmenjeno */
     const before = new Map(
-      ids.map((id) => [id, S.cal.find((x) => x.id === id)]),
+      ids.map((id) => {
+        const b = S.cal.find((x) => x.id === id);
+        return [id, b && Object.assign({}, b)];
+      }),
     );
     for (const x of ops.set)
       await api.set(
@@ -1266,9 +1283,16 @@ window.SKKal = function (X) {
     p.style.left = x + "px";
     p.style.top = y + "px";
     requestAnimationFrame(() => p.classList.add("open"));
+    return p;
   }
+  let scopeWait = null; // izbor "samo ovaj / ovaj i sledeći / svi" posle prevlačenja
   function closePop() {
     $$(".kl-pop").forEach((p) => p.remove());
+    if (scopeWait) {
+      const r = scopeWait;
+      scopeWait = null;
+      r(null);
+    }
   }
   function meetPop(el, id) {
     const t = S.tasks.find((x) => x.id === id);
@@ -1894,6 +1918,11 @@ window.SKKal = function (X) {
   document.addEventListener(
     "click",
     (e) => {
+      // klik koji završava prevlačenje u Mesecu ne otvara ni dan ni obavezu
+      if (Date.now() - dragged < 400 && within(e, "#calMain")) {
+        e.stopPropagation();
+        return;
+      }
       // Mesec (Skeylo Calendar): moje obaveze i dani bez snimanja vode u moj kalendar
       const mc = within(e, "#calMain [data-klev], #calMain [data-klbusy]");
       if (mc) {
@@ -1973,8 +2002,6 @@ window.SKKal = function (X) {
       return busyPop(x, x.dataset.klbusy, x.dataset.klp, x.dataset.kli);
     if ((x = q("#klMain [data-kltask]"))) return X.openTask(x.dataset.kltask);
     if ((x = q("#klMain [data-klday]"))) return goDay(x.dataset.klday);
-    if ((x = q("#klMain [data-kladd-day]")) && live() && !q(".kl-ad"))
-      return openEditor({ date: x.dataset.kladdDay, allDay: true });
     // dijalog
     if (q("#klDlg [data-klx]")) return closeDlg();
     if (ed && ed.form && ed.form.contains(t)) {
@@ -2154,84 +2181,726 @@ window.SKKal = function (X) {
     }
   });
 
-  /* prevlačenje po kalendaru: novi termin (miš); dodir: klik = sat vremena. Preko snimanja
-     se takođe prevlači (obaveza tokom snimanja), a klik bez pomeranja otvara snimanje. */
-  let dragged = 0;
+  /* ---------------- prevlačenje, kao u Google kalendaru ----------------
+     Nedelja/Dan: prevuci po praznom = nova obaveza; kad pustiš, pored termina se otvara brzi
+     unos (Enter čuva, Esc otkazuje, "Više opcija" otvara ceo prozor), a termin se crta kao prava
+     obaveza dok kucaš naslov. Svoju obavezu prevučeš na drugo vreme ili u drugi dan, a donjom
+     ivicom menjaš trajanje; upisuje se odmah, uz "Poništi". Ponavljajuća: kad se menja samo
+     vreme pita samo ovaj / ovaj i sledeći / svi, a pomeranje u drugi dan menja samo taj termin.
+     Red "ceo dan" i Mesec: preko više dana = celodnevna obaveza, svoju obavezu prevučeš na drugi
+     dan. Dodir: dug pritisak pa prevlačenje, kalendar se sam pomera kad prst dođe do ivice.
+     Termin preko snimanja (gde sam u ekipi) je crven, ali ništa se ne blokira. */
+  const Q = 15, // korak u minutima
+    HOLD = 380; // dug pritisak na dodir (ms)
+  let dragged = 0, // vreme poslednjeg prevlačenja: klik posle njega se ne računa
+    G = null, // termin koji se prevlači ili upisuje (nedelja/dan)
+    F = null, // obaveza koja prati pokazivač (red "ceo dan", Mesec)
+    rafS = 0;
   const snap = (m, q) => Math.max(0, Math.min(1440, Math.round(m / q) * q));
+  /* zidni sat (Beograd) → ms; 1440 = ponoć sledećeg dana */
+  const wallMs = (d, min) =>
+    min >= 1440
+      ? C.dayStart(C.addDays(d, 1), TZ)
+      : C.localToMs(d + "T" + C.hm(Math.max(0, Math.round(min))), TZ);
+  const myDoc = (id) => S.cal.find((x) => x.id === id && x.owner === my());
+  const blocks = (doc) =>
+    doc.showAs !== "free" && doc.visibility !== "private_hidden";
+  const longDay = (d) => {
+    const n = C.dn(d),
+      [, mo, dd] = C.ymd(n);
+    return `${C.WD_LONG[C.dow(n) - 1].replace(/^./, (c) => c.toUpperCase())}, ${dd}. ${C.MON_SR[mo - 1]}`;
+  };
+  function flush() {
+    if (pend && !drag && !qe && !hold) render();
+  }
+  /* moja snimanja (ja sam u ekipi) oko [d0, d1]: (s, e) → snimanje koje seče termin */
+  function shootHits(d0, d1) {
+    const m = my();
+    let l = [];
+    try {
+      l = C.shoots(src(), C.addDays(d0, -1), C.addDays(d1, 1), {
+        doneOnly: true,
+      }).filter((sh) => (sh.crew || []).includes(m));
+    } catch (e) {}
+    return (s, e) => l.find((sh) => sh.s < e && sh.e > s) || null;
+  }
+  /* kolona ili ćelija najbliža x (i kad je pokazivač malo van mreže) */
+  function nearest(sel, x) {
+    let best = null,
+      bd = Infinity;
+    for (const c of $$(sel)) {
+      const r = c.getBoundingClientRect(),
+        dd = x < r.left ? r.left - x : x >= r.right ? x - r.right + 1 : 0;
+      if (dd < bd) {
+        bd = dd;
+        best = c;
+      }
+    }
+    return best;
+  }
+  const cellUnder = (x, y) => {
+    const el = document.elementFromPoint(x, y);
+    return el && el.closest ? el.closest("#calMain .cday[data-day]") : null;
+  };
+  const minAt = (col, y) =>
+    Math.max(
+      0,
+      Math.min(1440, ((y - col.getBoundingClientRect().top) / HH) * 60),
+    );
+  function ghost(col, a, b, o) {
+    if (!G) G = document.createElement("div");
+    const h = Math.max(18, ((b - a) / 60) * HH - 2);
+    G.className =
+      "kl-ev kl-mine kl-ghost" +
+      (o.hot ? " kl-hot" : "") +
+      (h < 30 ? " kl-sm" : h < 60 ? " kl-md" : "");
+    G.style.cssText = `top:${(a / 60) * HH + 1}px;height:${h}px;left:2px;width:calc(100% - 4px);--c:${colOf(my())}`;
+    G.innerHTML = `<b><span>${esc(o.title || "(bez naslova)")}</span></b><small>${esc(o.time)}</small>`;
+    if (G.parentNode !== col) col.appendChild(G);
+  }
+  function unmark() {
+    if (G) G.remove();
+    if (F) F.remove();
+    F = null;
+    $$(".kl-adsel, .kl-msel").forEach((c) =>
+      c.classList.remove("kl-adsel", "kl-msel", "kl-hotc"),
+    );
+    $$(".kl-dragging").forEach((c) => c.classList.remove("kl-dragging"));
+  }
+  /* označi ćelije [a, b] (datumi) u redu "ceo dan" ili u Mesecu */
+  function markDays(g, a, b) {
+    const month = g.mode === "mnew" || g.mode === "mmove";
+    const sel = month ? "#calMain .cday[data-day]" : "#klMain .kl-adc",
+      cls = month ? "kl-msel" : "kl-adsel";
+    for (const c of $$(sel)) {
+      const d = month ? c.dataset.day : c.dataset.kladdDay,
+        on = d >= a && d <= b;
+      c.classList.toggle(cls, on);
+      c.classList.toggle("kl-hotc", on && !!g.hot);
+    }
+  }
+  function float(g) {
+    if (!F) {
+      const r = g.el.getBoundingClientRect();
+      F = g.el.cloneNode(true);
+      F.classList.remove("kl-dragging");
+      F.classList.add("kl-float");
+      F.style.width = r.width + "px";
+      g.fx = g.x0 - r.left;
+      g.fy = g.y0 - r.top;
+      document.body.appendChild(F);
+    }
+    F.classList.toggle("kl-hot", !!g.hot);
+    F.style.transform = `translate(${g.x - g.fx}px, ${g.y - g.fy}px)`;
+  }
+
+  function begin(g, viaHold) {
+    g.started = true;
+    if (viaHold) {
+      g.held = true;
+      try {
+        if (navigator.vibrate) navigator.vibrate(8);
+      } catch (e) {}
+    }
+    closePop();
+    document.body.dataset.kldrag = g.mode; // kursor i bez označavanja teksta (kalendar.css)
+    if (g.el) g.el.classList.add("kl-dragging");
+    if (g.mode === "mnew" || g.mode === "mmove") {
+      const cs = $$("#calMain .cday[data-day]");
+      g.hit = cs.length
+        ? shootHits(cs[0].dataset.day, cs[cs.length - 1].dataset.day)
+        : () => null;
+    } else {
+      const ds = days();
+      g.hit = shootHits(ds[0], ds[ds.length - 1]);
+    }
+    const nd = { visibility: pcfg(my()).defaultVisibility, showAs: "busy" };
+    if (!blocks(g.doc || nd)) g.hit = () => null;
+    if (g.col) scrollLoop(g);
+    upd(g);
+  }
+
+  function upd(g) {
+    const { x, y } = g;
+    if (g.mode === "new") {
+      const m1 = minAt(g.col, y);
+      let a, b;
+      if (g.held && !g.moved) {
+        a = Math.min(1380, Math.floor(g.m0 / 30) * 30);
+        b = a + 60;
+      } else {
+        a = Math.min(1440 - Q, snap(Math.min(g.m0, m1), Q));
+        b = Math.max(a + Q, snap(Math.max(g.m0, m1), Q));
+      }
+      const d = g.col.dataset.klcol;
+      Object.assign(g, { a, b, d });
+      g.hot = g.hit(wallMs(d, a), wallMs(d, b));
+      ghost(g.col, a, b, { hot: g.hot, time: C.hm(a) + "–" + C.hm(b % 1440) });
+      return;
+    }
+    if (g.mode === "move" || g.mode === "size") {
+      const col = g.mode === "size" ? g.col : nearest("#klMain .kl-col", x);
+      if (!col) return;
+      const d = col.dataset.klcol,
+        day0 = C.dayStart(d, TZ);
+      let ns, ne;
+      if (g.mode === "move") {
+        let tm = Math.round((minAt(col, y) - g.grab / MIN) / Q) * Q;
+        tm = Math.max(-1440 + Q, Math.min(1440 - Q, tm));
+        ns = day0 + tm * MIN;
+        ne = ns + (g.e - g.s);
+      } else {
+        ns = g.s;
+        ne = Math.max(g.s + Q * MIN, day0 + snap(minAt(col, y), Q) * MIN);
+      }
+      Object.assign(g, { ns, ne, d });
+      g.hot = g.hit(ns, ne);
+      const a = Math.max(0, (ns - day0) / MIN),
+        b = Math.min(1440, (ne - day0) / MIN);
+      ghost(col, a, Math.max(a + Q, b), {
+        hot: g.hot,
+        title: g.doc.title,
+        time: hmr(ns, ne),
+      });
+      return;
+    }
+    const month = g.mode === "mnew" || g.mode === "mmove";
+    const cell = month ? cellUnder(x, y) : nearest("#klMain .kl-adc", x);
+    if (!cell) return;
+    const to = month ? cell.dataset.day : cell.dataset.kladdDay;
+    g.anchor = cell;
+    if (g.mode === "adnew" || g.mode === "mnew") {
+      const a = to < g.from ? to : g.from,
+        b = to < g.from ? g.from : to;
+      Object.assign(g, { a, b });
+      g.hot = g.hit(C.dayStart(a, TZ), C.dayStart(C.addDays(b, 1), TZ));
+      markDays(g, a, b);
+      return;
+    }
+    /* admove / mmove: pomeranje za ceo broj dana */
+    g.delta = C.dn(to) - C.dn(g.from);
+    if (g.doc.allDay) {
+      const a = C.addDays(g.kld, g.delta),
+        b = C.addDays(g.klde, g.delta);
+      g.hot = g.hit(C.dayStart(a, TZ), C.dayStart(b, TZ));
+      markDays(g, a, C.addDays(b, -1));
+    } else {
+      g.ns = C.localToMs(
+        C.addDays(C.msToDate(g.s, TZ), g.delta) + "T" + C.msToHm(g.s, TZ),
+        TZ,
+      );
+      g.ne = g.ns + (g.e - g.s);
+      g.hot = g.hit(g.ns, g.ne);
+      markDays(g, to, to);
+    }
+    float(g);
+  }
+
+  /* kalendar se sam pomera kad je pokazivač pri vrhu ili dnu mreže */
+  function scrollLoop(g) {
+    if (rafS) return;
+    const tick = () => {
+      rafS = 0;
+      if (drag !== g || !g.started || g.cancelled) return;
+      const body = $("#klMain .kl-body");
+      if (body) {
+        const r = body.getBoundingClientRect(),
+          sk = $(".kl-sticky", body),
+          top = sk ? sk.getBoundingClientRect().bottom : r.top,
+          Z = 48;
+        let v = 0;
+        if (g.y < top + Z) v = -Math.min(18, ((top + Z - g.y) / Z) * 12);
+        else if (g.y > r.bottom - Z)
+          v = Math.min(18, ((g.y - r.bottom + Z) / Z) * 12);
+        if (v) {
+          const b0 = body.scrollTop;
+          body.scrollTop = b0 + v;
+          if (body.scrollTop !== b0) upd(g);
+        }
+      }
+      rafS = requestAnimationFrame(tick);
+    };
+    rafS = requestAnimationFrame(tick);
+  }
+  function stopScroll() {
+    cancelAnimationFrame(rafS);
+    rafS = 0;
+  }
+  function endState() {
+    stopScroll();
+    delete document.body.dataset.kldrag;
+  }
+  function cancelDrag() {
+    unmark();
+    hold = false;
+    flush();
+  }
+
   document.addEventListener("pointerdown", (e) => {
-    const col = within(e, "#klMain .kl-col");
+    if (qe) {
+      if (!within(e, ".kl-qe")) closeQe(false);
+      return;
+    }
     if (
-      !col ||
-      (within(e, ".kl-ev") && !within(e, ".kl-shoot")) ||
-      e.button !== 0 ||
-      !live()
+      drag ||
+      hold ||
+      !live() ||
+      (e.pointerType === "mouse" && e.button !== 0)
     )
       return;
-    const onShoot = !!within(e, ".kl-shoot");
-    const r = col.getBoundingClientRect(),
-      m0 = ((e.clientY - r.top) / HH) * 60;
-    drag = {
-      col,
-      d: col.dataset.klcol,
-      y0: e.clientY,
-      m0,
-      m1: m0,
-      moved: false,
-      touch: e.pointerType !== "mouse",
+    const page = $("#cal");
+    if (!page || page.hidden || within(e, ".kl-pop")) return;
+    let g = null,
+      x;
+    if ((x = within(e, "#klMain .kl-ev[data-klev]"))) {
+      const doc = myDoc(x.dataset.klev);
+      if (!doc) return;
+      g = {
+        mode: within(e, ".kl-rzh") ? "size" : "move",
+        el: x,
+        col: x.closest(".kl-col"),
+        doc,
+        inst: x.dataset.kli,
+        s: +x.dataset.kls,
+        e: +x.dataset.kle,
+      };
+    } else if ((x = within(e, "#klMain .kl-col"))) {
+      // tuđe obaveze, sastanci i taskovi se ne prevlače; preko snimanja može nova obaveza
+      if (within(e, ".kl-ev") && !within(e, ".kl-shoot")) return;
+      g = { mode: "new", col: x, onShoot: !!within(e, ".kl-shoot") };
+    } else if ((x = within(e, "#klMain .kl-ad[data-klev]"))) {
+      const doc = myDoc(x.dataset.klev),
+        cell = x.closest(".kl-adc");
+      if (!doc || !cell) return;
+      g = {
+        mode: "admove",
+        el: x,
+        doc,
+        inst: x.dataset.kli,
+        from: cell.dataset.kladdDay,
+        s: +x.dataset.kls,
+        e: +x.dataset.kle,
+        kld: x.dataset.kld,
+        klde: x.dataset.klde,
+      };
+    } else if ((x = within(e, "#klMain .kl-adc"))) {
+      if (within(e, ".kl-ad")) return;
+      g = { mode: "adnew", from: x.dataset.kladdDay, anchor: x };
+    } else if (st.view === "month") {
+      if ((x = within(e, "#calMain .cchip.kl-mc[data-klev]"))) {
+        const doc = myDoc(x.dataset.klev),
+          cell = x.closest(".cday[data-day]");
+        if (!doc || !cell) return;
+        g = {
+          mode: "mmove",
+          el: x,
+          doc,
+          inst: x.dataset.kli,
+          from: cell.dataset.day,
+          s: +x.dataset.kls,
+          e: +x.dataset.kle,
+          kld: x.dataset.kld,
+          klde: x.dataset.klde,
+        };
+      } else if (
+        e.pointerType === "mouse" &&
+        (x = within(e, "#calMain .cday[data-day]")) &&
+        !within(e, "[data-cnav], .cchip")
+      )
+        g = { mode: "mnew", from: x.dataset.day };
+    }
+    if (!g) return;
+    Object.assign(g, {
       id: e.pointerId,
-      onShoot,
-    };
-    if (!drag.touch) {
+      touch: e.pointerType !== "mouse",
+      x0: e.clientX,
+      y0: e.clientY,
+      x: e.clientX,
+      y: e.clientY,
+      started: false,
+    });
+    if (g.col) {
+      g.m0 = minAt(g.col, e.clientY);
+      if (g.mode === "move") g.grab = wallMs(g.col.dataset.klcol, g.m0) - g.s;
+    }
+    drag = g;
+    if (g.touch)
+      g.timer = setTimeout(() => {
+        if (drag === g && !g.started) begin(g, true);
+      }, HOLD);
+    else {
       e.preventDefault();
-      col.setPointerCapture(e.pointerId);
+      try {
+        (g.el || g.col || x).setPointerCapture(e.pointerId);
+      } catch (er) {}
     }
   });
   document.addEventListener("pointermove", (e) => {
-    if (!drag || drag.touch || e.pointerId !== drag.id) return;
-    const r = drag.col.getBoundingClientRect();
-    drag.m1 = Math.max(0, Math.min(1440, ((e.clientY - r.top) / HH) * 60));
-    if (Math.abs(e.clientY - drag.y0) > 4) drag.moved = true;
-    if (!drag.moved) return;
-    let s = $(".kl-sel", drag.col);
-    if (!s) {
-      s = document.createElement("i");
-      s.className = "kl-sel";
-      drag.col.appendChild(s);
+    const g = drag;
+    if (!g || e.pointerId !== g.id || g.cancelled) return;
+    g.x = e.clientX;
+    g.y = e.clientY;
+    const dist = Math.hypot(g.x - g.x0, g.y - g.y0);
+    if (!g.started) {
+      if (g.touch) {
+        // prst se pomerio pre dugog pritiska: to je skrolovanje
+        if (dist > 8) {
+          clearTimeout(g.timer);
+          drag = null;
+          flush();
+        }
+        return;
+      }
+      if (dist <= 5) return;
+      // Mesec: prevlačenje kreće tek kad pokazivač pređe u drugi dan (klik ostaje klik)
+      if (g.mode === "mnew") {
+        const c = cellUnder(g.x, g.y);
+        if (!c || c.dataset.day === g.from) return;
+      }
+      begin(g, false);
+      return;
     }
-    const a = snap(Math.min(drag.m0, drag.m1), 15),
-      b = Math.max(a + 15, snap(Math.max(drag.m0, drag.m1), 15));
-    s.style.top = (a / 60) * HH + "px";
-    s.style.height = ((b - a) / 60) * HH + "px";
-    s.textContent = C.hm(a) + "–" + C.hm(b % 1440);
+    if (dist > 8) g.moved = true;
+    upd(g);
+  });
+  document.addEventListener(
+    "touchmove",
+    (e) => {
+      if (drag && drag.started) e.preventDefault();
+    },
+    { passive: false },
+  );
+  document.addEventListener("contextmenu", (e) => {
+    if (drag && drag.touch) e.preventDefault();
   });
   const endDrag = (e) => {
-    if (!drag || e.pointerId !== drag.id) return;
     const g = drag;
+    if (!g || e.pointerId !== g.id) return;
+    clearTimeout(g.timer);
     drag = null;
-    if (
-      g.touch &&
-      (e.type === "pointercancel" || Math.abs(e.clientY - g.y0) > 8)
-    )
-      return;
-    if (e.type === "pointercancel") return render();
-    if (g.onShoot && !g.moved) return; // klik na snimanje otvara dan (click)
-    dragged = Date.now();
-    let a, b;
-    if (g.moved) {
-      a = snap(Math.min(g.m0, g.m1), 15);
-      b = Math.max(a + 15, snap(Math.max(g.m0, g.m1), 15));
-    } else {
-      a = Math.min(1380, Math.floor(g.m0 / 30) * 30);
-      b = a + 60;
+    endState();
+    if (g.cancelled) {
+      dragged = Date.now();
+      return flush();
     }
-    openEditor({ date: g.d, from: C.hm(a), to: C.hm(b % 1440) });
-    setTimeout(() => {
-      const s = $(".kl-sel", g.col);
-      if (s) s.remove();
-    }, 300);
+    if (e.type === "pointercancel") return cancelDrag();
+    if (!g.started) {
+      // dodir/klik bez prevlačenja
+      if (g.mode === "new" && !g.onShoot) {
+        dragged = Date.now();
+        const d = g.col.dataset.klcol,
+          a = Math.min(1380, Math.floor(g.m0 / 30) * 30),
+          b = a + 60,
+          nd = { visibility: pcfg(my()).defaultVisibility, showAs: "busy" },
+          hot = blocks(nd) ? shootHits(d, d)(wallMs(d, a), wallMs(d, b)) : null;
+        ghost(g.col, a, b, { hot, time: C.hm(a) + "–" + C.hm(b % 1440) });
+        return quick({ allDay: false, d, a, b, hot, anchor: G });
+      }
+      if (g.mode === "adnew") {
+        dragged = Date.now();
+        g.a = g.b = g.from;
+        markDays(g, g.from, g.from);
+        return quick({
+          allDay: true,
+          d: g.from,
+          d2: g.from,
+          hot: null,
+          anchor: g.anchor,
+        });
+      }
+      if (g.held) dragged = Date.now(); // dug pritisak bez pomeranja: bez klika
+      return flush(); // klik ide dalje: otvara obavezu, dan, snimanje…
+    }
+    dragged = Date.now();
+    if (g.mode === "new")
+      return quick({
+        allDay: false,
+        d: g.d,
+        a: g.a,
+        b: g.b,
+        hot: g.hot,
+        anchor: G,
+      });
+    if (g.mode === "adnew" || g.mode === "mnew")
+      return quick({
+        allDay: true,
+        d: g.a,
+        d2: g.b,
+        hot: g.hot,
+        anchor: g.anchor,
+      });
+    if (g.mode === "move" || g.mode === "size") {
+      // dug pritisak bez pomeranja ne menja ništa (inače bi zaokruživanje pomerilo 10:05 na 10:00)
+      if (
+        g.ns == null ||
+        (g.held && !g.moved) ||
+        (g.ns === g.s && g.ne === g.e)
+      )
+        return cancelDrag();
+      return commit(g);
+    }
+    if (!g.delta) return cancelDrag();
+    return commit(g);
   };
   document.addEventListener("pointerup", endDrag);
   document.addEventListener("pointercancel", endDrag);
+  document.addEventListener(
+    "keydown",
+    (e) => {
+      if (e.key !== "Escape") return;
+      if (drag && drag.started && !drag.cancelled) {
+        e.stopPropagation();
+        drag.cancelled = true;
+        endState();
+        unmark();
+        return;
+      }
+      if (qe) {
+        e.stopPropagation();
+        e.preventDefault();
+        closeQe(false);
+      }
+    },
+    true,
+  );
+
+  /* ponavljajuća obaveza, promenjeno samo vreme: samo ovaj / ovaj i sledeći / svi */
+  function askDragScope(el) {
+    return new Promise((res) => {
+      const p = pop(
+        el,
+        `<b>Ponavljajuća obaveza</b><div class="kl-dsc"><button type="button" data-kldsc="this">Samo ovaj termin</button><button type="button" data-kldsc="this_and_following">Ovaj i sledeći</button><button type="button" data-kldsc="all">Svi termini</button><button type="button" class="kl-dsx" data-kldsc="">Otkaži</button></div>`,
+      );
+      scopeWait = res;
+      p.addEventListener("click", (e) => {
+        const b = e.target.closest("[data-kldsc]");
+        if (!b) return;
+        e.stopPropagation();
+        const r = scopeWait;
+        scopeWait = null;
+        closePop();
+        if (r) r(b.dataset.kldsc || null);
+      });
+      setTimeout(() => {
+        const b = $("[data-kldsc]", p);
+        if (b) b.focus({ preventScroll: true });
+      }, 30);
+    });
+  }
+
+  /* upis pomeranja ili novog trajanja (odmah, uz "Poništi") */
+  async function commit(g) {
+    hold = true;
+    const doc = g.doc,
+      id = doc.id,
+      tz = doc.tz || TZ;
+    let data, sameDay;
+    if (doc.allDay) {
+      data = {
+        date: C.addDays(g.kld, g.delta),
+        endDate: C.addDays(g.klde, g.delta),
+      };
+      sameDay = false;
+    } else {
+      data = { start: C.msToLocal(g.ns, tz), end: C.msToLocal(g.ne, tz) };
+      sameDay = C.msToDate(g.ns, TZ) === C.msToDate(g.s, TZ);
+    }
+    let ops = null;
+    try {
+      C.validate(Object.assign({}, doc, data), tz);
+      if (!doc.rrule) ops = { set: [], patch: [{ id, data }], del: [] };
+      else {
+        const scope = sameDay
+          ? await askDragScope(G || g.anchor || g.el)
+          : "this";
+        if (!scope) return cancelDrag();
+        if (scope === "all") {
+          // cela serija se pomera za isto vreme; početni datum i izuzeci ostaju
+          const s0 = C.localToMs(doc.start, tz) + (g.ns - g.s);
+          ops = {
+            set: [],
+            patch: [
+              {
+                id,
+                data: {
+                  start: C.msToLocal(s0, tz),
+                  end: C.msToLocal(s0 + (g.ne - g.ns), tz),
+                },
+              },
+            ],
+            del: [],
+          };
+        } else
+          ops = C.seriesOps(
+            Object.assign({}, doc),
+            g.inst,
+            data,
+            scope,
+            excOf(id),
+            newId,
+          );
+      }
+      const res = await apply(ops);
+      const what = doc.allDay
+        ? "pomereno na " + dayLbl(data.date)
+        : g.mode === "size"
+          ? "sada " + hmr(g.ns, g.ne)
+          : "pomereno na " +
+            dayLbl(C.msToDate(g.ns, TZ)) +
+            " " +
+            hmr(g.ns, g.ne);
+      toast(
+        `„${doc.title || "Obaveza"}“ ${what}${g.hot ? " · preklapa se sa snimanjem" : ""}`,
+        async () => {
+          await res.undo();
+          memo = null;
+          render();
+        },
+      );
+    } catch (er) {
+      toast(er && er.code === "invalid_input" ? er.message : errMsg(er));
+      return cancelDrag();
+    } finally {
+      hold = false;
+    }
+    settle(ops.set.map((x) => x.id));
+  }
+  /* posle upisa: izmena je lokalno već tu (api.upd), a nov zapis (nova obaveza, izuzetak
+     serije) stiže sa servera; do tada termin ostaje nacrtan na novom mestu */
+  function settle(ids) {
+    memo = null;
+    pend = true;
+    if (ids.every((id) => S.cal.some((x) => x.id === id))) {
+      unmark();
+      return flush();
+    }
+    setTimeout(() => {
+      memo = null;
+      if (G && G.isConnected) flush();
+    }, 2500);
+  }
+
+  /* ---------------- brzi unos ---------------- */
+  function quick(o) {
+    closePop();
+    const f = document.createElement("form");
+    f.className = "kl-qe";
+    f.noValidate = true;
+    const sh = o.hot;
+    const when = o.allDay
+      ? (o.d === o.d2 ? longDay(o.d) : longDay(o.d) + " – " + longDay(o.d2)) +
+        " · ceo dan"
+      : longDay(o.d) + " · " + C.hm(o.a) + "–" + C.hm(o.b % 1440);
+    f.innerHTML = `<input name="title" class="kl-qti" placeholder="Naslov" maxlength="300" autocomplete="off" enterkeyhint="done" aria-label="Naslov">
+      <div class="kl-qt">${esc(when)}</div>
+      ${sh ? `<div class="kl-qw">${I.film}<span>Preklapa se sa snimanjem: ${esc(sh.clients.map(clientNm).join(", ") || "Skeylo")}, ${hmr(sh.s, sh.e)}. Snimanje ima prednost.</span></div>` : ""}
+      <p class="kl-err" role="alert"></p>
+      <div class="kl-qb"><button type="button" class="pill" data-klqm>Više opcija</button><button type="submit" class="pill solid">Sačuvaj</button></div>`;
+    document.body.appendChild(f);
+    qe = Object.assign({ f }, o);
+    if (narrow()) f.classList.add("kl-qs");
+    else {
+      const r = (o.anchor || f).getBoundingClientRect(),
+        w = Math.min(320, window.innerWidth - 24);
+      f.style.width = w + "px";
+      let x = r.right + 10;
+      if (x + w > window.innerWidth - 12) x = r.left - w - 10;
+      if (x < 12)
+        x = Math.max(12, Math.min(r.right, window.innerWidth) - w - 12);
+      const h = f.offsetHeight;
+      f.style.left = x + "px";
+      f.style.top =
+        Math.max(12, Math.min(r.top, window.innerHeight - h - 12)) + "px";
+    }
+    requestAnimationFrame(() => f.classList.add("open"));
+    const inp = f.elements.title;
+    setTimeout(() => {
+      try {
+        inp.focus({ preventScroll: true });
+      } catch (e) {}
+    }, 30);
+    inp.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" || e.isComposing) return;
+      e.preventDefault();
+      f.requestSubmit();
+    });
+    inp.addEventListener("input", () => {
+      const s = G && G.isConnected && $("b > span", G);
+      if (s && !o.allDay) s.textContent = inp.value.trim() || "(bez naslova)";
+    });
+    f.addEventListener("click", (e) => {
+      if (!e.target.closest("[data-klqm]")) return;
+      const t = inp.value.trim();
+      closeQe(false);
+      openEditor(
+        o.allDay
+          ? { date: o.d, dateTo: o.d2, allDay: true, title: t }
+          : { date: o.d, from: C.hm(o.a), to: C.hm(o.b % 1440), title: t },
+      );
+    });
+    f.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const title = inp.value.trim();
+      if (!title) {
+        X.shake(f);
+        inp.focus();
+        return;
+      }
+      const pc = pcfg(my());
+      let d = {
+        title,
+        allDay: !!o.allDay,
+        visibility: pc.defaultVisibility,
+        showAs: "busy",
+        description: null,
+        location: null,
+        tz: pc.tz,
+        rrule: "",
+        reminders: [],
+      };
+      if (o.allDay) {
+        d.date = o.d;
+        d.endDate = C.addDays(o.d2, 1);
+      } else {
+        d.start = C.msToLocal(wallMs(o.d, o.a), pc.tz);
+        d.end = C.msToLocal(wallMs(o.d, o.b), pc.tz);
+      }
+      const btn = $('[type="submit"]', f);
+      btn.disabled = true;
+      try {
+        d = C.validate(d, pc.tz);
+        const id = newId(),
+          res = await apply({ set: [{ id, data: d }], patch: [], del: [] });
+        closeQe(id);
+        toast(`„${title}“ sačuvano`, async () => {
+          await res.undo();
+          memo = null;
+          render();
+        });
+      } catch (er) {
+        btn.disabled = false;
+        $(".kl-err", f).textContent =
+          er && er.code === "invalid_input" ? er.message : errMsg(er);
+        X.shake(f);
+      }
+    });
+  }
+  /* savedId: upisana je nova obaveza, termin ostaje nacrtan dok ona ne stigne */
+  function closeQe(savedId) {
+    if (!qe) return;
+    const f = qe.f;
+    qe = null;
+    f.classList.remove("open");
+    setTimeout(() => f.remove(), 200);
+    if (!savedId) {
+      unmark();
+      return flush();
+    }
+    $$(".kl-adsel, .kl-msel").forEach((c) =>
+      c.classList.remove("kl-adsel", "kl-msel", "kl-hotc"),
+    );
+    settle([savedId]);
+  }
 
   /* Cockpit mreža: prevuci interval → "Napravi snimanje" */
   document.addEventListener("pointerdown", (e) => {
