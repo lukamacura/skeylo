@@ -104,6 +104,12 @@ html.nv2 .nv2-fired::after {
   height: 100%;
   object-fit: cover;
 }
+/* Skeylo znak nije okrugla slika: ceo znak u krugu, sa vazduhom */
+.nv2-medal img.sk {
+  width: 62%;
+  height: 62%;
+  object-fit: contain;
+}
 .nv2-medal b {
   font-family: Georgia, "Times New Roman", serif;
   font-weight: 600;
@@ -365,15 +371,15 @@ html.nv2 #kf.nv2-kf > .phead {
   padding-top: max(14px, env(safe-area-inset-top, 0px));
 }
 .nv2-khead {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
   gap: 16px;
-  flex-wrap: wrap;
   padding-block: 10px 26px;
 }
 .nv2-khead .nv2-back {
-  flex-basis: 100%;
-  width: fit-content;
+  grid-column: 1 / -1;
+  justify-self: start;
 }
 .nv2-kt {
   display: flex;

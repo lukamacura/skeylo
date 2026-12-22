@@ -1856,19 +1856,20 @@ form {
 }
 
 /* ---------- Infinity theme ---------- */
+/* Infinity Laser: bordo kao logo (tamno vino sa rozezlatnim linijama) */
 .theme-ils {
-  --ink: #140a0e;
-  --surface: #1f1217;
-  --surface-2: #2a1820;
-  --line: rgba(240, 180, 190, 0.11);
-  --cream: #f7e9e8;
-  --muted: #b89ea4;
+  --ink: #12070a;
+  --surface: #1e0d12;
+  --surface-2: #2a1219;
+  --line: rgba(226, 140, 158, 0.12);
+  --cream: #f8eaec;
+  --muted: #bc9aa2;
   --grey: #9b8a8f;
-  --orange: #d4919b;
-  --gold: #f6d3cf;
-  --grad: linear-gradient(100deg, #f9e0dc, #d4919b 85%);
-  --glow: rgba(212, 145, 155, 0.24);
-  --on-accent: #2a1218;
+  --orange: #a3324d;
+  --gold: #efb3bf;
+  --grad: linear-gradient(100deg, #b8455e, #7a1d34 85%);
+  --glow: rgba(163, 50, 77, 0.3);
+  --on-accent: #fbeef0;
   --f-display: "DM Serif Display", Georgia, "Times New Roman", serif;
   --f-body: "Poppins", ui-sans-serif, system-ui, sans-serif;
 }
@@ -1900,23 +1901,23 @@ form {
 .theme-ils .pill.solid,
 .theme-ils .btn {
   border-radius: 999px;
-  box-shadow: 0 12px 34px -12px rgba(212, 145, 155, 0.7);
+  box-shadow: 0 12px 34px -12px rgba(163, 50, 77, 0.75);
 }
 .theme-ils .pill {
   border-radius: 999px;
 }
 .theme-ils .cm-id .lg-ic {
-  border: 1px solid rgba(240, 180, 190, 0.3);
+  border: 1px solid rgba(226, 140, 158, 0.3);
 }
 .theme-ils .bg::before,
 .theme-ils .bg::after {
   content: "";
   position: absolute;
   border-radius: 50%;
-  border: 1px solid rgba(240, 180, 190, 0.12);
+  border: 1px solid rgba(226, 140, 158, 0.12);
   box-shadow:
-    inset 0 0 80px rgba(212, 145, 155, 0.07),
-    0 0 60px rgba(212, 145, 155, 0.05);
+    inset 0 0 80px rgba(163, 50, 77, 0.1),
+    0 0 60px rgba(163, 50, 77, 0.07);
   animation: orbitArc 18s ease-in-out infinite alternate;
 }
 .theme-ils .bg::before {
@@ -1931,6 +1932,25 @@ form {
   right: -640px;
   bottom: -560px;
   animation-delay: -6s;
+}
+/* Neto Diskont: crvena kao logo */
+.theme-neto {
+  --ink: #110707;
+  --surface: #1c0d0c;
+  --surface-2: #281210;
+  --line: rgba(255, 130, 115, 0.11);
+  --cream: #f9ecea;
+  --muted: #bc9d98;
+  --grey: #9b8a88;
+  --orange: #e2312d;
+  --gold: #ff9a8a;
+  --grad: linear-gradient(100deg, #ff6a4d, #d81f26 80%);
+  --glow: rgba(226, 49, 45, 0.28);
+  --on-accent: #ffffff;
+}
+.theme-neto .pill.solid,
+.theme-neto .btn {
+  box-shadow: 0 12px 34px -12px rgba(226, 49, 45, 0.7);
 }
 @keyframes orbitArc {
   to {

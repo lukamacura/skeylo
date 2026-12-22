@@ -255,7 +255,7 @@
         id: "ils",
         name: "Infinity Laser",
         kind: "client",
-        color: "#d4919b",
+        color: "#a3324d",
         order: 1,
       },
     ],
@@ -1445,10 +1445,16 @@
   }
 
   /* ---------------- shared helpers ---------------- */
-  const THEMES = { ils: "theme-ils", nina: "theme-nina", dark: "theme-dark" };
+  const THEMES = {
+    ils: "theme-ils",
+    QYyfu7IsBDDw5UHvHvxE: "theme-neto", // Neto Diskont
+    nina: "theme-nina",
+    dark: "theme-dark",
+  };
+  const CLIENT_THEMES = ["theme-ils", "theme-neto"];
   function applyTheme(clientId) {
     let t = THEMES[clientId] || null;
-    if (me && me.id === "nina" && t !== "theme-ils") t = "theme-nina";
+    if (me && me.id === "nina" && !CLIENT_THEMES.includes(t)) t = "theme-nina";
     Object.values(THEMES).forEach((c) =>
       document.documentElement.classList.toggle(c, c === t),
     );

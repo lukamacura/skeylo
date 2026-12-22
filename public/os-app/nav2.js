@@ -552,7 +552,7 @@
       const L = X.logoOf(c);
       return `<span class="nv2-medal ${cls || ""}" style="--c:${esc(colorOf(c))}">${
         L
-          ? `<img src="${esc(L.src)}" alt="" draggable="false" decoding="async">`
+          ? `<img${L.cls ? ` class="${esc(L.cls)}"` : ""} src="${esc(L.src)}" alt="" draggable="false" decoding="async">`
           : `<b>${esc((c.name || "?").trim().charAt(0).toUpperCase())}</b>`
       }</span>`;
     }
