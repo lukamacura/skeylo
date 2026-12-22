@@ -1406,7 +1406,6 @@
     $$(".meName").forEach((n) => (n.textContent = u.name));
     $("#heroImg").src = IMG[u.id];
     $("#heroImg").alt = u.name;
-    $("#startWord").textContent = u.id === "filip" ? "Grinding" : "Working";
     const sbg = $(".card.start .sbg img");
     sbg.dataset.def ||= sbg.getAttribute("src");
     sbg.src = START_BG[u.id] || sbg.dataset.def;
