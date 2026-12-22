@@ -740,7 +740,7 @@
         ? `<span class="nv2-pill cur">${esc(periodLabel(cur))}${intl ? "" : " · tekući"}</span>`
         : "";
       const head = `<div class="nv2-khead" style="--c:${esc(colorOf(c))}">
-        <button class="nv2-back" type="button" data-go="projects">${IC.back}<span>Projekti</span></button>
+        <button class="nv2-back" type="button" data-go="projects">${IC.back}<span>Klijenti</span></button>
         ${medal(c, "md")}
         <div class="nv2-kt"><h1>${esc(c.name)}</h1>${pill}</div>
       </div>`;

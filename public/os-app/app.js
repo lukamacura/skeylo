@@ -1990,7 +1990,7 @@
     const b = $(sel);
     if (!b) return;
     const go = c && c.id ? "k-" + c.id : "projects",
-      t = c && c.name ? c.name : "Projekti";
+      t = c && c.name ? c.name : "Klijenti";
     if (b.dataset.go !== go) b.dataset.go = go;
     const s = b.querySelector("span");
     if (s && s.textContent !== t) s.textContent = t;
@@ -3471,7 +3471,7 @@
           ? "k-" + kc.id + "/general"
           : "k-" + kc.id
         : "projects";
-      $("#genBackLbl").textContent = kc ? kc.name : "Projekti";
+      $("#genBackLbl").textContent = kc ? kc.name : "Klijenti";
       applyTheme(kc ? kc.id : null);
       $("#genId").style.setProperty("--c", (kc && kc.color) || "#e1802c");
       const gh = kc
@@ -3511,7 +3511,7 @@
     $("#genBackLbl").textContent = view.id
       ? it
         ? it.title
-        : "Projekti"
+        : "Klijenti"
       : "Dashboard";
     if (view.id) {
       applyTheme(c ? c.id : null);
