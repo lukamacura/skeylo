@@ -688,6 +688,32 @@ window.SKOrg = function (X) {
   }
 
   /* ---------------- dashboard: dva dugmeta i podsetnik ---------------- */
+  const fDM = new Intl.DateTimeFormat("sr-Latn", {
+    day: "numeric",
+    month: "long",
+    timeZone: "UTC",
+  });
+  /* ISO broj nedelje za ponedeljak (četvrtak te nedelje određuje godinu) */
+  const isoWeek = (mon) => {
+    const th = toD(addDays(mon, 3)),
+      y0 = Date.UTC(th.getUTCFullYear(), 0, 1);
+    return 1 + Math.floor((th - y0) / 864e5 / 7);
+  };
+  /* prsten napretka oko ikonice (p od 0 do 1) */
+  const RC = 2 * Math.PI * 27;
+  const ring = (p, icon) =>
+    `<span class="og-ring"><svg viewBox="0 0 64 64" aria-hidden="true"><circle class="og-rt" cx="32" cy="32" r="27"/><circle class="og-rv" cx="32" cy="32" r="27" style="stroke-dashoffset:${(RC * (1 - Math.min(1, Math.max(0, p)))).toFixed(2)}px"/></svg><span class="og-bi">${icon}</span></span>`;
+  /* svetlo prati pokazivač po kartici */
+  document.addEventListener("pointermove", (e) => {
+    const b =
+      e.pointerType === "mouse" &&
+      e.target.closest &&
+      e.target.closest(".og-btn");
+    if (!b) return;
+    const r = b.getBoundingClientRect();
+    b.style.setProperty("--mx", ((e.clientX - r.left) / r.width) * 100 + "%");
+    b.style.setProperty("--my", ((e.clientY - r.top) / r.height) * 100 + "%");
+  });
   const BN_KEY = "skeylo-os-orgbn";
   function dash() {
     const box = $("#ogDash");
@@ -715,10 +741,41 @@ window.SKOrg = function (X) {
         ? `<div class="og-bn"><a href="#${sun ? "weekly~w=" + wk : "weekly"}" class="og-bnl">${IC.weekly}<span>Napravi raspored za ${sun ? "sledeću" : "ovu"} nedelju</span>${IC.move}</a><button type="button" class="og-bnx" data-ogbn aria-label="Skloni za danas">${IC.x}</button></div>`
         : "";
     const n = streak();
-    const html = `${banner}<div class="og-btns">
-      <a class="og-btn" href="#daily"><span class="og-bi">${IC.daily}</span><span class="og-bdgs">${n ? `<span class="og-bdg og-str">🔥 ${n}</span>` : ""}${ds.total ? `<span class="og-bdg${ds.done === ds.total ? " all" : ""}">${ds.done}/${ds.total}</span>` : ""}</span><h2 class="og-bt">Daily<span class="og-long"><br>Organisation</span></h2></a>
-      <a class="og-btn" href="#weekly"><span class="og-bi">${IC.weekly}</span><span class="og-bdgs">${noGoals ? '<span class="og-dot" aria-label="Nedelja nema ciljeve"></span>' : ""}</span><h2 class="og-bt">Weekly<span class="og-long"><br>Organisation</span></h2></a>
-    </div>`;
+    /* Daily: prsten dana, datum, niz, pregled zadataka (otvoreni pa završeni), procenat */
+    const dl = listOf("day", t),
+      dp = ds.total ? ds.done / ds.total : 0,
+      rank = (x) => (x.status === "open" ? 0 : x.status === "missed" ? 1 : 2),
+      prev = dl
+        .slice()
+        .sort((a, b) => rank(a) - rank(b))
+        .slice(0, 3),
+      more = dl.length - prev.length;
+    const daily = `<a class="og-btn og-d" href="#daily" data-tone="${ds.total && ds.done === ds.total ? "g" : "n"}" aria-label="Daily Organisation, ${ds.done} od ${ds.total} urađeno">
+      <span class="og-glow" aria-hidden="true"></span>
+      <span class="og-top">${ring(dp, IC.daily)}<span class="og-meta"><b>${esc(DAYS[dow(t)])}</b><span>${esc(fDM.format(toD(t)))}</span></span><span class="og-bdgs">${n ? `<span class="og-bdg og-str" title="Dana zaredom zatvoreno">🔥 ${n}</span>` : ""}${ds.total ? `<span class="og-bdg${ds.done === ds.total ? " all" : ""}">${ds.done}/${ds.total}</span>` : ""}</span></span>
+      ${
+        prev.length
+          ? `<ul class="og-tl">${prev.map((x) => `<li class="og-pv ${x.status === "done" ? "done" : x.status === "missed" ? "missed" : ""}"><i>${x.status === "done" ? IC.ck : x.status === "missed" ? IC.x : ""}</i><span>${esc(x.title || "")}</span></li>`).join("")}${more > 0 ? `<li class="og-pm">+ još ${more}</li>` : ""}</ul>`
+          : `<span class="og-empty">Dan je prazan. Isplaniraj ga ${IC.move}</span>`
+      }
+      <span class="og-foot"><h2 class="og-bt">Daily<span class="og-long"><br>Organisation</span></h2>${ds.total ? `<span class="og-pct">${Math.round(dp * 100)}<small>%</small></span>` : ""}</span>
+    </a>`;
+    /* Weekly: prsten ciljeva, nedelja, 7 stubića (visina = broj zadataka, punjenje = urađeno) */
+    const wg = sc(listOf("week", pw)),
+      dd = days7(pw).map((d) => ({ d, s: sc(listOf("day", d)) })),
+      mx = Math.max(1, ...dd.map((x) => x.s.total));
+    const weekly = `<a class="og-btn og-w" href="#weekly" aria-label="Weekly Organisation, ${wg.done} od ${wg.total} ciljeva">
+      <span class="og-glow" aria-hidden="true"></span>
+      <span class="og-top">${ring(wg.total ? wg.done / wg.total : 0, IC.weekly)}<span class="og-meta"><b>Nedelja ${isoWeek(pw)}</b><span>${esc(weekLabel(pw))}</span></span><span class="og-bdgs">${noGoals ? '<span class="og-bdg og-ng"><span class="og-dot" aria-hidden="true"></span>Bez ciljeva</span>' : `<span class="og-bdg${wg.done === wg.total ? " all" : ""}">${wg.done}/${wg.total} ${wg.total === 1 ? "cilj" : wg.total < 5 ? "cilja" : "ciljeva"}</span>`}</span></span>
+      <span class="og-bars" aria-hidden="true">${dd
+        .map(
+          (x, i) =>
+            `<span class="og-bar${x.d === t ? " now" : ""}${x.d < t ? " past" : ""}" data-tone="${x.d === t && x.s.done < x.s.total ? "n" : tone(x.s, x.d)}" style="--h:${x.s.total ? Math.max(0.14, x.s.total / mx) : 0.06};--f:${x.s.total ? x.s.done / x.s.total : 0};--i:${i}"><span class="og-bc"><span class="og-bf"></span></span><em>${DAYS[i].charAt(0)}</em></span>`,
+        )
+        .join("")}</span>
+      <span class="og-foot"><h2 class="og-bt">Weekly<span class="og-long"><br>Organisation</span></h2></span>
+    </a>`;
+    const html = `${banner}<div class="og-btns">${daily}${weekly}</div>`;
     if (box.dataset.h !== html) {
       box.dataset.h = html;
       box.innerHTML = html;

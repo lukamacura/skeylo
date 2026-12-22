@@ -593,10 +593,10 @@
     function renderStart() {
       const root = $("#clients");
       $("#pm").classList.add("nv2-start");
-      if (!root.querySelector(".nv2-sbox")) {
-        root.innerHTML = `<label class="nv2-search nv2-sbox">${IC.search}<span class="sr">Pretraga</span><input id="nv2q" type="search" placeholder="Pretraži sve klijente..." autocomplete="off" enterkeyhint="search"></label><div id="nv2s"></div>`;
+      /* bez pretrage: klijenata je malo, kartice su dovoljne */
+      if (!root.querySelector(":scope > #nv2s")) {
+        root.innerHTML = `<div id="nv2s"></div>`;
         root.dataset.h = "";
-        $("#nv2q").value = sq;
       }
       const box = $("#nv2s");
       if (!S.ready) {
