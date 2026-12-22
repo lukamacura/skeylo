@@ -98,8 +98,6 @@
       <div class="ring front"></div>
     </div>
   </section>
-  <!-- Top Goals (goals.js): prva tri cilja tima kao papirići sa strelom -->
-  <section class="gdash" id="gdash" aria-label="Top Goals" hidden></section>
   <section class="cards">
     <button class="card start" data-go="projects" style="animation-delay:.6s">
       <span class="sbg" aria-hidden="true"><img src="/os-app/img/654312f796.jpg" alt=""></span>
@@ -161,6 +159,17 @@
       </svg>
       <span class="lmdue" id="fkDue" hidden></span>
       <h2>Fakture</h2>
+    </button>
+    <!-- Top Goals (goals.js): kartica kao ostala dugmad; stanje ciljeva u #dashGoals -->
+    <button class="card fincard gocard" id="goCard" data-go="goals" style="animation-delay:.887s">
+      <svg class="goill" viewBox="0 0 200 160" aria-hidden="true">
+        <g class="go-note"><g transform="rotate(-7 58 92)"><rect x="14" y="52" width="88" height="80" rx="2" fill="#f6ead2"/><rect x="26" y="74" width="30" height="16" rx="2" fill="rgba(42,31,23,.82)"/><rect x="26" y="98" width="60" height="5" rx="2.5" fill="rgba(42,31,23,.55)"/><rect x="26" y="109" width="40" height="5" rx="2.5" fill="rgba(42,31,23,.28)"/><circle cx="58" cy="55" r="5.4" fill="#d8412f"/><circle cx="56.4" cy="53.4" r="1.7" fill="rgba(255,255,255,.85)"/></g></g>
+        <g class="go-tg"><circle cx="146" cy="64" r="40" fill="#1f1812" stroke="rgba(246,234,210,.85)" stroke-width="5"/><circle cx="146" cy="64" r="27" fill="none" stroke="#e1802c" stroke-width="6"/><circle cx="146" cy="64" r="13" fill="#f6ead2"/><circle cx="146" cy="64" r="6" fill="#d8412f"/></g>
+        <g class="go-ar"><path d="M60 128 L143 67" stroke="#3fb46a" stroke-width="4" stroke-linecap="round"/><path d="m143 67-12 2 6 6z" fill="#3fb46a"/><path d="m60 128 4-11M60 128l11-3M66 123l4-11M66 123l11-3" stroke="#e8dcc4" stroke-width="2.4" stroke-linecap="round"/></g>
+        <path class="go-sp" d="M186 18l2 6 6 2-6 2-2 6-2-6-6-2 6-2z" fill="#fff3d6"/>
+      </svg>
+      <h2>Top Goals</h2>
+      <p id="dashGoals">Ciljevi tima</p>
     </button>
     <button class="card fincard lmcard wide2" id="lmCard" data-go="leads" style="animation-delay:.89s">
       <svg class="lmill" viewBox="0 0 230 140" aria-hidden="true">

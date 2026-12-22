@@ -10278,11 +10278,14 @@
       cal = $("#calCard");
     if (!ck || !cal || !me) return;
     const nina = me.id === "nina";
-    const fk = $("#fkCard");
+    const fk = $("#fkCard"),
+      go = $("#goCard");
     ck.hidden = !nina;
-    /* Calendar i Fakture u istom redu; kod Nine je pored Calendar-a Cockpit, pa Fakture idu cele */
+    /* Calendar i Fakture u istom redu, pa Top Goals cela širina; kod Nine je pored Calendar-a
+       Cockpit, pa su Fakture i Top Goals u istom redu */
     cal.classList.toggle("wide2", !nina && !fk);
-    if (fk) fk.classList.toggle("wide2", nina);
+    if (fk) fk.classList.toggle("wide2", nina && !go);
+    if (go) go.classList.toggle("wide2", !nina);
   }
 
   /* ================= LEAD MANAGER ================= */

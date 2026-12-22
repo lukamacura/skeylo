@@ -5,8 +5,8 @@
        createdAt, createdBy, updatedAt, updatedBy }
    Napredak = current / target. "3 high ticket klijenta" → target 3 se sam pročita iz broja
    na početku naslova (može da se promeni). Bez broja cilj je da/ne (target 1).
-   Dashboard (#gdash): prva tri aktivna cilja po redosledu (+ ostvareni u poslednjih 7 dana),
-   klik vodi na #goals. #goals: veliki papirići sa +1 / −, izmena na samom papiru, ostvareni
+   Dashboard: kartica Top Goals (#goCard) sa jednim redom stanja (koliko ciljeva je u toku,
+   prvi cilj i procenat, ostvareni ove nedelje); klik vodi na #goals. #goals: veliki papirići sa +1 / −, izmena na samom papiru, ostvareni
    ciljevi na polici ispod. Ostvaren cilj ostaje na mestu sa pečatom dok se ne izađe sa ekrana.
    Cilj sa clientId + periodId je cilj kvartala klijenta: ne ide na dashboard ni na #goals, nego
    u tab Ciljevi kvartalnog pregleda (app.js, GL.quarter). */
@@ -38,10 +38,8 @@ window.SKGoals = function (X) {
   let editId = null; // "new" | id | null
   let draft = null; // { t, n, c, d, nTouched }
   const keep = new Set(); // ostvaren u ovoj poseti: ostaje među aktivnima, sa pečatom
-  let dashAnim = true,
-    holdUntil = 0,
+  let holdUntil = 0,
     holdT = 0;
-  let lastDash = "";
 
   /* opseg: timski ciljevi (#goals, dashboard) ili ciljevi jednog kvartala (GL.quarter) */
   const TEAM = {
@@ -111,43 +109,30 @@ window.SKGoals = function (X) {
   const pctTxt = (g) => `<b>${Math.round(pct(g) * 100)}%</b> ostvareno`;
 
   /* ---------------- dashboard ---------------- */
-  function dashNote(g, i, anim) {
-    const w = won(g);
-    return `<button type="button" class="gnote${w ? " won" : ""}" data-go="goals" style="--r:${rot(g.id)}deg;${anim ? `animation-delay:${adl(0.12 + i * 0.06)}s` : "animation:none"}" aria-label="${esc(g.title)}: ${Math.round(pct(g) * 100)}% ostvareno">
-      <i class="pn-pin" aria-hidden="true"></i>
-      <span class="gn-top">${numHTML(g, "gn-num")}<span class="gn-t">${esc(g.title)}</span></span>
-      ${arrowHTML(g, anim && !reduce)}
-      <span class="gn-f">${pctTxt(g)}${dueHTML(g)}</span>
-      ${w ? '<span class="gstamp">Ostvareno</span>' : ""}
-    </button>`;
-  }
+  /* dashboard: kartica Top Goals (#goCard) sa jednim redom stanja; ciljevi su na #goals */
   function dash() {
-    const el = $("#gdash");
+    const el = $("#dashGoals");
     if (!el || !me()) return;
     const L = all().filter(TEAM.ok);
-    if (!S.ready && !L.length) {
-      el.hidden = true;
-      return;
+    const act = active(L),
+      won7 = achieved(L).filter(
+        (g) => g.doneAt && Date.now() - g.doneAt < WEEK,
+      );
+    const parts = [];
+    if (act.length) {
+      const g = act[0];
+      parts.push(
+        `${act.length} ${act.length === 1 ? "cilj" : act.length < 5 ? "cilja" : "ciljeva"} u toku`,
+        `${g.title} ${Math.round(pct(g) * 100)}%`,
+      );
     }
-    const now = Date.now();
-    const act = active(L);
-    const shown = [
-      ...act,
-      ...achieved(L).filter((g) => g.doneAt && now - g.doneAt < WEEK),
-    ].slice(0, 3);
-    const anim = dashAnim && !$("#dash").hidden;
-    const more = act.length > 3 ? ` · još ${act.length - 3}` : "";
-    const html = `<div class="gd-h"><h2 class="gd-t">${I.target}Top Goals</h2><button type="button" class="gd-all" data-go="goals">${shown.length ? "Svi ciljevi" + more : "Otvori"}${I.go}</button></div>${shown.length ? `<div class="gd-row">${shown.map((g, i) => dashNote(g, i, anim)).join("")}</div>` : ""}`;
-    el.hidden = false;
-    /* isti sadržaj → ne diraj DOM (hover i animacije ostaju) */
-    const key = html.replace(
-      /animation-delay:[^;"]*;?|animation:none;?| fly/g,
-      "",
-    );
-    if (key === lastDash) return;
-    lastDash = key;
-    el.innerHTML = html;
-    if (anim && S.ready) dashAnim = false;
+    if (won7.length) parts.push(`✓ ${won7.length} ostvareno ove nedelje`);
+    const txt = parts.length
+      ? parts.join(" · ")
+      : S.ready
+        ? "Postavi prvi cilj tima"
+        : "Ciljevi tima";
+    if (el.textContent !== txt) el.textContent = txt;
   }
 
   /* ---------------- ekran #goals ---------------- */
