@@ -495,6 +495,68 @@
   background: none;
 }
 
+/* cilj nedelje: dugme "Dodeli danu" i dani kojima je dodeljen */
+.og-row.og-wrow {
+  grid-template-columns: 36px minmax(0, 1fr) 36px 36px 36px;
+}
+.og-as {
+  width: 36px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  color: var(--muted);
+  transition:
+    opacity 0.15s var(--ease),
+    color 0.15s var(--ease),
+    background 0.15s var(--ease);
+}
+.og-as svg {
+  width: 17px;
+  height: 17px;
+}
+.og-as.on {
+  color: var(--orange);
+}
+@media (hover: hover) and (pointer: fine) {
+  .og-row .og-as:not(.on) {
+    opacity: 0;
+  }
+  .og-row:hover .og-as,
+  .og-row .og-as:focus-visible {
+    opacity: 1;
+  }
+  .og-as:hover {
+    color: var(--orange);
+    background: rgba(255, 140, 50, 0.1);
+  }
+}
+.og-days2 {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-left: 8px;
+  vertical-align: 1px;
+}
+.og-dc {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(255, 140, 50, 0.13);
+  color: var(--orange);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.og-dc.done {
+  background: rgba(34, 197, 94, 0.14);
+  color: #6ee7a0;
+}
+.og-dc.missed {
+  background: rgba(239, 68, 68, 0.12);
+  color: var(--og-miss);
+  text-decoration: line-through;
+}
+
 /* prošla nedelja: prenos jednog cilja */
 .og-cw {
   grid-column: 2 / -1;
@@ -1396,5 +1458,129 @@
   .og-dot,
   .og-btn:hover::before {
     animation: none;
+  }
+}
+
+/* meni "Dodeli danu": traka nedelje */
+.og-ah {
+  display: grid;
+  gap: 2px;
+  padding: 8px 10px 10px;
+}
+.og-ah span {
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.og-ah b {
+  max-width: 300px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--cream);
+  font-size: 15px;
+  font-weight: 600;
+}
+.og-aw {
+  display: grid;
+  grid-template-columns: repeat(7, 44px);
+  gap: 5px;
+  padding: 0 6px;
+}
+.og-menu button.og-ad {
+  position: relative;
+  width: 44px;
+  height: 58px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  border-radius: 12px;
+  background: rgba(255, 235, 215, 0.05);
+  color: var(--cream);
+  text-align: center;
+  transition:
+    background 0.15s var(--ease),
+    transform 0.2s var(--spring),
+    color 0.15s var(--ease);
+}
+.og-ad i {
+  font-style: normal;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.og-ad b {
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.og-ad.past {
+  opacity: 0.45;
+}
+.og-ad.is-today {
+  box-shadow: inset 0 0 0 1.5px var(--orange);
+}
+.og-ad.is-today i {
+  color: var(--orange);
+}
+.og-menu button.og-ad.on {
+  background: var(--orange);
+  color: var(--on-accent);
+  opacity: 1;
+  box-shadow: 0 6px 18px -8px rgba(225, 128, 44, 0.8);
+}
+.og-ad.on i {
+  color: rgba(26, 14, 4, 0.65);
+}
+.og-ad s {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  width: 17px;
+  height: 17px;
+  display: none;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--cream);
+  color: var(--on-accent);
+  box-shadow: 0 0 0 2px #221a13;
+}
+.og-menu .og-ad s svg {
+  width: 10px;
+  height: 10px;
+  color: var(--on-accent);
+}
+.og-ad.on s {
+  display: grid;
+}
+.og-menu button.og-ad:active {
+  transform: scale(0.94);
+}
+@media (hover: hover) {
+  .og-menu button.og-ad:not(.on):hover {
+    background: rgba(255, 140, 50, 0.14);
+    opacity: 1;
+  }
+}
+.og-af {
+  padding: 10px 10px 6px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+@media (max-width: 380px) {
+  .og-aw {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 4px;
+  }
+  .og-menu button.og-ad {
+    width: auto;
   }
 }

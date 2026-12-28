@@ -3,7 +3,9 @@
    Kolekcija orgTasks u os.docs, jedan dokument = jedan task:
      { owner, privateTo (= owner), scope: "day" | "week", date: "YYYY-MM-DD" (dan, ili ponedeljak
        nedelje za "week"), title, note, status: "open" | "done" | "missed", order, doneAt,
-       missedAt, movedFrom, carriedTo, createdAt, updatedAt }
+       missedAt, movedFrom, carriedTo, goalId, createdAt, updatedAt }
+   goalId: dnevni task napravljen iz cilja nedelje ("Dodeli danu"); kad su svi dani tog cilja
+   urađeni, i cilj postaje urađen.
    Nedelje i dani ne postoje kao zapisi: prikaz uvek crta 7 dana izabrane nedelje.
    Vidi ih samo vlasnik (docs_read + os.org_guard, docs/organisation/organisation.sql).
    Uključuje se po osobi: calCfg/{slug}.features.organisation = true.
@@ -52,6 +54,13 @@ window.SKOrg = function (X) {
     edit: SVG('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>'),
     note: SVG('<path d="M4 5h16v11H8l-4 4z"/>'),
     trash: SVG('<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>'),
+    cal: SVG(
+      '<rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8.5 3v4M15.5 3v4"/>',
+    ),
+    goal: SVG(
+      '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4"/>',
+      2,
+    ),
     carry: SVG(
       '<path d="M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3"/><path d="M18 3v4h-4M6 21v-4h4"/>',
     ),
@@ -117,6 +126,11 @@ window.SKOrg = function (X) {
       .filter((t) => t.scope === scope && t.date === date)
       .sort(byOrder);
   const taskOf = (id) => mine().find((t) => t.id === id) || null;
+  /* dnevni taskovi napravljeni iz cilja nedelje */
+  const dayLinks = (g) =>
+    mine()
+      .filter((t) => t.scope === "day" && t.goalId === g.id)
+      .sort((a, b) => a.date.localeCompare(b.date));
   const keyOf = (scope, date) => scope + ":" + date;
   const parseKey = (k) => {
     const i = k.indexOf(":");
@@ -204,7 +218,32 @@ window.SKOrg = function (X) {
     missedAt: s === "missed" ? Date.now() : null,
   });
   function tapCheck(t) {
-    patch(t, statusPatch(t.status === "done" ? "open" : "done"));
+    const to = t.status === "done" ? "open" : "done";
+    patch(t, statusPatch(to));
+    /* poslednji urađen dan cilja zatvara i cilj */
+    const g = to === "done" && t.goalId ? taskOf(t.goalId) : null;
+    if (
+      g &&
+      g.status === "open" &&
+      dayLinks(g).every((x) => x.id === t.id || x.status === "done")
+    )
+      patch(g, statusPatch("done"));
+  }
+  /* cilj nedelje → task za izabrani dan (ili ga skloni sa tog dana, ako je već tamo) */
+  async function assignDay(g, d) {
+    const have = dayLinks(g).filter((x) => x.date === d);
+    if (have.length) {
+      for (const x of have) await delTask(x);
+      return;
+    }
+    const id = await addTask("day", d, g.title, { goalId: g.id });
+    paint();
+    if (id)
+      toast(
+        `Dodato: ${dayTitle(d)}`,
+        () => api.del(COL, id).then(paint, (e) => toast(errMsg(e))),
+        "Vrati",
+      );
   }
   function tapMiss(t) {
     if (t.status === "done") return;
@@ -311,11 +350,22 @@ window.SKOrg = function (X) {
 
   /* ---------------- crtanje ---------------- */
   const root = () => $("#ogBody");
-  function rowHTML(t) {
+  const DS = (d) => DAYS[dow(d)].slice(0, 3);
+  function rowHTML(t, prev) {
     const st = t.status === "done" || t.status === "missed" ? t.status : "open";
-    return `<li class="og-row is-${st}" data-id="${esc(t.id)}">
+    const wk = t.scope === "week" && !prev;
+    const links = wk ? dayLinks(t) : [];
+    const chips = links.length
+      ? `<span class="og-days2">${links.map((x) => `<span class="og-dc${x.status === "done" ? " done" : x.status === "missed" ? " missed" : ""}">${esc(DS(x.date))}</span>`).join("")}</span>`
+      : "";
+    const fromGoal =
+      t.scope === "day" && t.goalId
+        ? `<span class="og-mv" title="Iz ciljeva nedelje">${IC.goal}</span>`
+        : "";
+    return `<li class="og-row is-${st}${wk ? " og-wrow" : ""}" data-id="${esc(t.id)}">
       <button type="button" class="og-ck" data-og="ck" aria-label="${st === "done" ? "Vrati u otvoreno" : "Urađeno"}" aria-pressed="${st === "done"}">${IC.ck}</button>
-      <div class="og-tt"><span class="og-t" data-og="edit">${esc(t.title)}</span>${t.note ? ` <span class="og-note">(${esc(t.note)})</span>` : ""}${t.movedFrom ? `<span class="og-mv" title="Prebačeno sa ${esc(dm(t.movedFrom))}">${IC.carry}</span>` : ""}</div>
+      <div class="og-tt"><span class="og-t" data-og="edit">${esc(t.title)}</span>${t.note ? ` <span class="og-note">(${esc(t.note)})</span>` : ""}${t.movedFrom ? `<span class="og-mv" title="Prebačeno sa ${esc(dm(t.movedFrom))}">${IC.carry}</span>` : ""}${fromGoal}${chips}</div>
+      ${wk ? `<button type="button" class="og-as${links.length ? " on" : ""}" data-og="assign" aria-label="Dodeli danu" title="Dodeli danu">${IC.cal}</button>` : ""}
       ${st === "done" ? '<span class="og-xs" aria-hidden="true"></span>' : `<button type="button" class="og-x" data-og="x" aria-label="${st === "missed" ? "Vrati u otvoreno" : "Propušteno"}" aria-pressed="${st === "missed"}">${IC.x}</button>`}
       <button type="button" class="og-more" data-og="more" aria-label="Opcije">${IC.more}</button>
     </li>`;
@@ -428,7 +478,7 @@ window.SKOrg = function (X) {
       const { scope, date } = parseKey(key);
       html = listOf(scope, date)
         .map((t) =>
-          rowHTML(t).replace(
+          rowHTML(t, true).replace(
             "</li>",
             t.status !== "done" && !t.carriedTo
               ? `<button type="button" class="og-cw" data-og="carryone">${IC.carry}<span>Prenesi u ovu nedelju</span></button></li>`
@@ -864,6 +914,23 @@ window.SKOrg = function (X) {
     const l = listOf(t.scope, t.date),
       i = l.findIndex((x) => x.id === t.id);
     const items = [
+      ...(day
+        ? []
+        : [
+            {
+              id: "assign",
+              label: "Dodeli danu…",
+              ic: IC.cal,
+              run: () => {
+                const li = root().querySelector(
+                  `.og-row[data-id="${CSS.escape(t.id)}"] [data-og="assign"]`,
+                );
+                assignMenu(li || btn, t);
+                return "keep";
+              },
+            },
+            "-",
+          ]),
       { id: "edit", label: "Izmeni", ic: IC.edit, run: () => startEdit(t.id) },
       {
         id: "note",
@@ -922,6 +989,32 @@ window.SKOrg = function (X) {
       if (!b) return;
       moveTo(t, b.dataset.mi.slice(3));
       closeMenu();
+    });
+  }
+  function assignMenu(btn, g) {
+    const on = new Set(dayLinks(g).map((x) => x.date));
+    const t0 = today();
+    openMenu(btn, [
+      {
+        html: `<div class="og-ah"><span>Dodeli danu</span><b>${esc(g.title)}</b></div>`,
+      },
+      {
+        html: `<div class="og-aw">${days7(g.date)
+          .map(
+            (d) =>
+              `<button type="button" role="menuitemcheckbox" aria-checked="${on.has(d)}" aria-label="${esc(dayTitle(d))}" data-mi="day:${d}" class="og-ad${d === t0 ? " is-today" : ""}${on.has(d) ? " on" : ""}${d < t0 ? " past" : ""}"><i>${esc(DS(d))}</i><b>${+d.slice(8, 10)}</b><s aria-hidden="true">${IC.ck}</s></button>`,
+          )
+          .join("")}</div>`,
+      },
+      {
+        html: `<div class="og-af">${on.size ? `Dodeljeno: ${on.size} ${on.size === 1 ? "dan" : "dana"} · klik ponovo skida` : "Task se pojavljuje u Daily za taj dan"}</div>`,
+      },
+    ]);
+    menu.el.addEventListener("click", (e) => {
+      const b = e.target.closest('[data-mi^="day:"]');
+      if (!b) return;
+      closeMenu();
+      assignDay(g, b.dataset.mi.slice(4));
     });
   }
   function noteInput(el, t) {
@@ -1059,6 +1152,7 @@ window.SKOrg = function (X) {
         if (t.status !== "done" && !reduce) pop(b);
       } else if (a === "x" && t) tapMiss(t);
       else if (a === "more" && t) rowMenu(b, t);
+      else if (a === "assign" && t) assignMenu(b, t);
       else if (a === "daymore") dayMenu(b, b.dataset.key);
       else if (a === "edit" && t && !editing) startEdit(t.id);
       else if (a === "carryweek") {
