@@ -2079,6 +2079,9 @@ form {
 .racts .pill.solid {
   position: relative;
 }
+.racts .rcopy {
+  grid-column: 1 / -1;
+}
 .rtools {
   position: absolute;
   right: 12px;

@@ -5077,6 +5077,7 @@
       <div class="racts">
         ${hasDoc(r) ? `<button class="pill" data-go="rv-${esc(r.id)}">${SV('<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>')}Otvori</button>` : ""}
         ${okLink(r.loom) ? `<a class="pill solid" href="${esc(r.loom)}" target="_blank" rel="noopener">${IC_PLAY}Video</a>` : `<button class="pill" data-edit-report="${esc(r.id)}">${IC.plus}Loom link</button>`}
+        ${hasCrm(c) ? `<button class="pill rcopy" data-copy-report="${esc(r.id)}">${SV('<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>')}Kopiraj izveštaj</button>` : ""}
       </div>
     </article>`;
       })
@@ -5089,11 +5090,29 @@
   function hasDoc(r) {
     return r.chunks !== 0;
   }
+  /* link za klijenta: otvara baš ovaj izveštaj u njegovom CRM-u (rute su u crm-app/app.js).
+     Klijent bez svog CRM-a nema dugme, da link ne bi vodio u tuđi. */
+  const hasCrm = (c) => !!(c.crmUrl || CRM_PATHS[c.id]);
+  function reportLinkOf(r) {
+    const c = S.clients.find((x) => x.id === r.clientId) || {};
+    return `${crmBaseOf(c)}#reporting.${encodeURIComponent(r.monthId)}.${hasDoc(r) ? "pisani" : "loom"}.${encodeURIComponent(r.id)}`;
+  }
+  async function copyReport(id) {
+    const r = S.reports.find((x) => x.id === id);
+    if (!r) return;
+    const url = reportLinkOf(r);
+    toast((await copyText(url)) ? "Link izveštaja je kopiran" : url);
+  }
   $("#rpBack").onclick = () => nav("m-" + view.id);
   $("#newReport").onclick = () => openReportSheet("new");
   $("#rgrid").addEventListener("click", (e) => {
     if (e.target.closest("[data-new-report]")) {
       openReportSheet("new");
+      return;
+    }
+    const cp = e.target.closest("[data-copy-report]");
+    if (cp) {
+      copyReport(cp.dataset.copyReport);
       return;
     }
     const d = e.target.closest("[data-del-report]");
@@ -14630,10 +14649,7 @@
   }
 
   /* ---------- link za klijenta ---------- */
-  async function fcCopyLink() {
-    const it = S.items.find((i) => i.id === view.id);
-    if (!it) return;
-    const url = fcLinkOf(it, fcFolder(it.id, view.fid) ? view.fid : null);
+  async function copyText(url) {
     let ok = false;
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -14653,6 +14669,13 @@
         t.remove();
       } catch (e) {}
     }
+    return ok;
+  }
+  async function fcCopyLink() {
+    const it = S.items.find((i) => i.id === view.id);
+    if (!it) return;
+    const url = fcLinkOf(it, fcFolder(it.id, view.fid) ? view.fid : null);
+    const ok = await copyText(url);
     const old = $("#fcActs .fclink");
     if (old) old.remove();
     if (ok) {

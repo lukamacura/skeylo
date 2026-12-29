@@ -2974,6 +2974,8 @@ p{line-height:1.65;margin:0}
     }
     render(cur, kind === "enter" ? "enter" : "update");
     if (lovRid && !ST.R.get(lovRid)) goBack();
+    /* link pravo na video: pusti ga čim podaci stignu (ranije ga nije imalo odakle) */
+    if (kind === "enter" && ovOf(cur) && !lovRid) openLoom(ovOf(cur), null);
     if (isGal(cur.sec)) pendingTheater();
   }
 
