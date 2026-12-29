@@ -5095,6 +5095,9 @@
   const hasCrm = (c) => !!(c.crmUrl || CRM_PATHS[c.id]);
   function reportLinkOf(r) {
     const c = S.clients.find((x) => x.id === r.clientId) || {};
+    /* adresa sa nazivom i slikom za WhatsApp, prebacuje na #reporting… (src/app/crm/[client]/izvestaj) */
+    if (!c.crmUrl)
+      return `${crmBaseOf(c)}/izvestaj/${encodeURIComponent(r.id)}`;
     return `${crmBaseOf(c)}#reporting.${encodeURIComponent(r.monthId)}.${hasDoc(r) ? "pisani" : "loom"}.${encodeURIComponent(r.id)}`;
   }
   async function copyReport(id) {
