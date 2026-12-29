@@ -924,7 +924,7 @@
     if (!$("#models").hidden) renderMODELS();
     if (!$("#mwiz").hidden) renderPick();
     if (!$("#dash").hidden) {
-      updateDashEarn();
+      updHeroTasks();
       updateDashTasks();
       updateGenAvs();
       updLeadCard();
@@ -1287,7 +1287,7 @@
       view = { name: "dash" };
       show("dash");
       updClients();
-      updateDashEarn();
+      updHeroTasks();
       updateDashTasks();
       updateGenAvs();
       updLeadCard();
@@ -1416,7 +1416,7 @@
     sbg.dataset.def ||= sbg.getAttribute("src");
     sbg.src = START_BG[u.id] || sbg.dataset.def;
     renderGreeting(u);
-    earnShown = -1;
+    heroTHtml = null;
     updateDashCal();
     updLeadCard();
     route();
@@ -2486,19 +2486,6 @@
   const ymName = (y, m) => MONTHS[m - 1] + " " + y;
   function finOf(monthId) {
     return S.finances.find((f) => f.monthId === monthId);
-  }
-  /* dashboard: zarada člana za poslednjih 30 dana (finance.js: knjiga + stara podela meseca i troškovi) */
-  let earnShown = -1;
-  function updateDashEarn() {
-    if (!me || $("#dash").hidden) return;
-    const v = S.ready && FN ? Math.round(FN.netRecent(me.id).net) : 0;
-    if (v === earnShown) return;
-    if (earnShown < 0 && !S.ready) {
-      $("#earn").textContent = "0";
-      return;
-    }
-    earnShown = v;
-    countUp($("#earn"), v);
   }
   function financeCard(it, c, anim) {
     const f = finOf(it.id),
@@ -4469,6 +4456,48 @@
       setTimeout(() => p.remove(), 1000);
     }
   }
+  /* hero: moji taskovi koji kasne i današnji (Filip ih nema na tom mestu) */
+  const HERO_T_MAX = 4;
+  var heroTHtml = null;
+  function updHeroTasks() {
+    const el = $("#heroTasks");
+    if (!me || $("#dash").hidden) return;
+    let html = "";
+    if (me.id !== "filip" && S.ready) {
+      const L = S.tasks
+        .filter((t) => {
+          if (t.done || !(t.assignees || []).includes(me.id)) return false;
+          const u = urgency(t);
+          return u === 1 || (u === 0 && t.kind === "task");
+        })
+        .sort((a, b) => (sortKey(a) < sortKey(b) ? -1 : 1));
+      const more = L.length - HERO_T_MAX;
+      html = L.length
+        ? L.slice(0, HERO_T_MAX)
+            .map((t) => {
+              const w = whenOf(t);
+              return `<li><button type="button" class="ht-ck" data-ht-ck="${esc(t.id)}" aria-label="Završi: ${esc(t.title)}"><i>${CK}</i></button><button type="button" class="ht-t" data-ht="${esc(t.id)}"><span>${esc(t.title)}</span><small class="${w.cls}">${esc(w.txt)}</small></button></li>`;
+            })
+            .join("") +
+          (more > 0
+            ? `<li><button type="button" class="ht-more" data-go="tasks">Još ${more}</button></li>`
+            : "")
+        : '<li class="ht-0">Za danas nemaš taskova</li>';
+    }
+    if (html === heroTHtml) return;
+    heroTHtml = html;
+    el.innerHTML = html;
+    el.hidden = !html;
+  }
+  $("#heroTasks").addEventListener("click", (e) => {
+    const c = e.target.closest("[data-ht-ck]"),
+      t = e.target.closest("[data-ht]");
+    if (c) {
+      c.disabled = true;
+      c.closest("li").classList.add("ok");
+      setTimeout(() => toggleTask(c.dataset.htCk, null), MT(350));
+    } else if (t) openTaskDetail(t.dataset.ht);
+  });
   function updateDashTasks() {
     const el = $("#dashTasks");
     if (!el || !me) return;
@@ -10531,10 +10560,9 @@
       return `<button type="button" class="cfx-p" data-go="k-${esc(c.id)}" style="--c:${esc(c.color || "#e1802c")};--i:${i}"><span class="cfx-m" aria-hidden="true">${mark}</span><span class="cfx-n">${esc(c.name || "Klijent")}</span><span class="cfx-l">${esc(line)}</span></button>`;
     };
     const html =
-      (cs.length || S.ready
+      cs.length || S.ready
         ? cs.map(panel).join("")
-        : '<span class="cfx-p"></span>'.repeat(4)) +
-      `<button type="button" class="cfx-p cfx-all" data-go="projects" aria-label="Client Manager, svi klijenti" title="Svi klijenti">${SV('<path d="M5 12h14M13 6l6 6-6 6"/>', 2.4)}</button>`;
+        : '<span class="cfx-p"></span>'.repeat(4);
     /* isti sadržaj se ne crta ponovo, da hover i ulazna animacija ostanu */
     if (html !== cfxHtml) $("#cfxRow").innerHTML = cfxHtml = html;
   }

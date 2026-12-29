@@ -855,7 +855,7 @@
     function actsHtml(c, tool) {
       if (internal(c))
         return `<div class="nv2-acts">${newBtn(c, tool, "nv2-act")}</div>`;
-      return `<div class="nv2-acts"><button class="nv2-act" type="button" data-go="cp-${esc(c.id)}" title="Client Platform">${IC.plat}<span>Client Platform</span></button>${newBtn(c, tool, "nv2-act nv2-wide")}<details class="nv2-dd"><summary class="nv2-act" aria-label="Još opcija" title="Još opcija">${IC.dots}</summary><div class="nv2-ddm">${newBtn(c, tool, "nv2-narrow")}<button type="button" data-nv-sheet="logo" data-cid="${esc(c.id)}">${IC.img}<span>${X.logoOf(c) ? "Promeni logo" : "Dodaj logo"}</span></button><button class="del" type="button" data-nv-sheet="delclient" data-cid="${esc(c.id)}">${IC.trash}<span>Obriši klijenta</span></button></div></details></div>`;
+      return `<div class="nv2-acts"><button class="nv2-act" type="button" data-go="cp-${esc(c.id)}" title="Client Platform">${IC.plat}<span>Client Platform</span></button>${newBtn(c, tool, "nv2-act nv2-wide")}<details class="nv2-dd"><summary class="nv2-act" aria-label="Još opcija" title="Još opcija">${IC.dots}</summary><div class="nv2-ddm">${newBtn(c, tool, "nv2-narrow")}<button type="button" data-nv-sheet="logo" data-cid="${esc(c.id)}">${IC.img}<span>${X.logoOf(c) ? "Promeni logo" : "Dodaj logo"}</span></button><button type="button" data-nv-sheet="client">${IC.plus}<span>Novi klijent</span></button><button class="del" type="button" data-nv-sheet="delclient" data-cid="${esc(c.id)}">${IC.trash}<span>Obriši klijenta</span></button></div></details></div>`;
     }
     /* traka: nazad + logo + ime + radnje, pa prekidač alata (pamti period) */
     function barHtml(c, tool, it, up) {
@@ -1023,7 +1023,8 @@
       const sh = e.target.closest("[data-nv-sheet]");
       if (sh) {
         const c = clientOf(sh.dataset.cid);
-        if (c) X.openSheet(sh.dataset.nvSheet, c);
+        if (sh.dataset.nvSheet === "client") X.openSheet("client");
+        else if (c) X.openSheet(sh.dataset.nvSheet, c);
         return;
       }
       const nm = e.target.closest("[data-nv-newm]");
