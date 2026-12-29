@@ -2036,7 +2036,7 @@
     const title = MONTHS[m - 1] + (cur && y !== cur.year ? " " + y : "");
     /* mesec sam ulazi u svoj kvartal ako ga klijent ima (quarters.js) */
     const q = QS && QS.quarterFor(items, c.id, y, m);
-    create(
+    return create(
       "items",
       {
         clientId: c.id,
@@ -12015,6 +12015,7 @@
       applyTheme,
       logoOf: (c) => logoOf(c),
       currentMonthItem,
+      addMonth: (c) => addMonth(c),
       creativesOf: (mid) => creativesOf(mid),
       reportsOf: (mid) => reportsOf(mid),
       fcPoster: (c) => fcPoster(c),

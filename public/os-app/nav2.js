@@ -848,17 +848,19 @@
       const has = (it) => countLine(t, it).has;
       return { months: months.filter(has), cycles: cycles.filter(has) };
     }
-    function nextOf(cid, tool, cur) {
-      if (!cur || !isM(cur)) return null;
-      return (
-        itemsOf(cid)
-          .filter(isM)
-          .filter((m) => mIx(m) > mIx(cur))
-          .sort((a, b) => mIx(a) - mIx(b))
-          .find(
-            (m) => countLine(tool === "creatives" ? "creatives" : tool, m).has,
-          ) || null
-      );
+    /* sledeći mesec posle datog (i prazan, npr. januar u koji se tek pišu skripte); kad ga nema,
+       {virt, year, month}: dugme ga otvara (X.addMonth) */
+    function nextOf(cid, tool, it) {
+      if (!it || !isM(it)) return null;
+      const n = itemsOf(cid)
+        .filter(isM)
+        .filter((m) => mIx(m) > mIx(it))
+        .sort((a, b) => mIx(a) - mIx(b))[0];
+      if (n) return n;
+      const later = itemsOf(cid).some((m) => isM(m) && mIx(m) > mIx(it));
+      if (later) return null;
+      const k = mIx(it) + 1;
+      return { virt: true, year: Math.floor(k / 12), month: (k % 12) + 1 };
     }
     function card(tool, it, cid, i) {
       const t = tool === "creatives" ? "creatives" : tool;
@@ -920,14 +922,17 @@
           : older || !isM(it)
             ? '<span class="nv2-pill arch">arhiva</span>'
             : '<span class="nv2-pill arch">sledeći</span>';
+      const nxBtn = nx
+        ? nx.virt
+          ? `<button class="nv2-next" type="button" data-nv-newm="${esc(c.id)}" data-tool="${esc(tool)}" title="Otvara ${esc(MONTHS[nx.month - 1] + " " + nx.year)}">${IC.plus}<span>${esc(MONTHS[nx.month - 1] + " " + nx.year)}</span></button>`
+          : `<button class="nv2-next" type="button" data-go="${esc(toolPath(c.id, tool, nx))}"><span>${isCur ? "Sledeći: " : ""}${esc(periodLabel(nx))}</span>${IC.go}</button>`
+        : "";
       const right = isCur
-        ? (nx
-            ? `<button class="nv2-lnk" type="button" data-go="${esc(toolPath(c.id, tool, nx))}">Sledeći: ${esc(periodLabel(nx))} →</button>`
-            : "") +
-          (A.months.length || A.cycles.length
+        ? (A.months.length || A.cycles.length
             ? `<button class="nv2-lnk" type="button" data-nv-down>Raniji meseci ${IC.down}</button>`
-            : "")
-        : `<button class="pill nv2-curbtn" type="button" data-go="${esc(toolPath(c.id, tool, null))}" data-nv-cur>Tekući mesec</button>`;
+            : "") + nxBtn
+        : `<button class="pill nv2-curbtn" type="button" data-go="${esc(toolPath(c.id, tool, null))}" data-nv-cur>${IC.back}Tekući mesec</button>` +
+          (older ? "" : nxBtn);
       return `<div class="nv2-ph"><h1 class="nv2-pt">${esc(monthName(it))}${isM(it) ? ` <span>${esc(String(it.year))}</span>` : ""}</h1>${pill}<span class="nv2-sp"></span>${right}</div>`;
     }
     function tabsHtml(c, tool, it) {
@@ -1004,7 +1009,11 @@
         !internal(c) && it
           ? archiveOf(cid, tool, cur)
           : { months: [], cycles: [] };
-      const nx = it && cur && it.id === cur.id ? nextOf(cid, tool, cur) : null;
+      /* sledeći mesec: sa tekućeg i sa meseci posle njega (ne iz arhive) */
+      const nx =
+        it && cur && isM(it) && isM(cur) && mIx(it) >= mIx(cur)
+          ? nextOf(cid, tool, it)
+          : null;
       const ph = ensure(scr, "nv2-phw", "mid");
       setHtml(ph, phHtml(c, tool, it, cur, A, nx) + tabsHtml(c, tool, it));
       /* Fakture: samo u Finances, iznad finansija perioda */
@@ -1026,6 +1035,24 @@
     }
     document.addEventListener("click", (e) => {
       if (!on()) return;
+      const nm = e.target.closest("[data-nv-newm]");
+      if (nm) {
+        if (nm.disabled) return;
+        nm.disabled = true;
+        const c = clientOf(nm.dataset.nvNewm),
+          tool = nm.dataset.tool;
+        Promise.resolve(c && X.addMonth ? X.addMonth(c) : null).then(
+          async (id) => {
+            if (!id) return (nm.disabled = false);
+            /* sačeka da mesec stigne u S.items, pa ga otvori */
+            for (let i = 0; i < 40 && !itemOf(id); i++)
+              await new Promise((r) => setTimeout(r, 75));
+            const it = itemOf(id);
+            if (it) nav(toolPath(c.id, tool, it));
+          },
+        );
+        return;
+      }
       if (e.target.closest("[data-nv-down]")) {
         const a = document.querySelector(
           ".screen:not([hidden]) .nv2-arch, #gpages .nv2-arch",
