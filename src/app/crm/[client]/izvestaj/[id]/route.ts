@@ -59,19 +59,18 @@ export async function GET(
   if (!Object.hasOwn(CRM_CLIENTS, client))
     return new Response("Not found", { status: 404 });
 
-  const { data: row, error } = await supabaseAdmin
+  // docs/os/report-link.sql: server nema pristup os.docs, samo ova četiri polja
+  const { data, error } = await supabaseAdmin
     .schema("os")
-    .from("docs")
-    .select("data")
-    .eq("col", "reports")
-    .eq("id", id)
-    .eq("client_id", CRM_CLIENTS[client])
-    .maybeSingle();
+    .rpc("report_link_get", { p_client: CRM_CLIENTS[client], p_id: id });
   if (error) console.error("[izvestaj]", error.message);
 
-  const r = row?.data as
-    | { title?: string; monthId?: string; loom?: string; chunks?: number }
-    | undefined;
+  const r = data as {
+    title?: string;
+    monthId?: string;
+    loom?: string;
+    chunks?: number;
+  } | null;
   // obrisan ili nepoznat izveštaj: samo CRM
   if (!r?.monthId)
     return new Response(null, {
