@@ -366,8 +366,12 @@ window.SKOrg = function (X) {
       <button type="button" class="og-ck" data-og="ck" aria-label="${st === "done" ? "Vrati u otvoreno" : "Urađeno"}" aria-pressed="${st === "done"}">${IC.ck}</button>
       <div class="og-tt"><span class="og-t" data-og="edit">${esc(t.title)}</span>${t.note ? ` <span class="og-note">(${esc(t.note)})</span>` : ""}${t.movedFrom ? `<span class="og-mv" title="Prebačeno sa ${esc(dm(t.movedFrom))}">${IC.carry}</span>` : ""}${fromGoal}${chips}</div>
       ${wk ? `<button type="button" class="og-as${links.length ? " on" : ""}" data-og="assign" aria-label="Dodeli danu" title="Dodeli danu">${IC.cal}</button>` : ""}
-      ${st === "done" ? '<span class="og-xs" aria-hidden="true"></span>' : `<button type="button" class="og-x" data-og="x" aria-label="${st === "missed" ? "Vrati u otvoreno" : "Propušteno"}" aria-pressed="${st === "missed"}">${IC.x}</button>`}
-      <button type="button" class="og-more" data-og="more" aria-label="Opcije">${IC.more}</button>
+      ${
+        wk
+          ? `<button type="button" class="og-x og-del" data-og="del" aria-label="Obriši" title="Obriši">${IC.x}</button>`
+          : `${st === "done" ? '<span class="og-xs" aria-hidden="true"></span>' : `<button type="button" class="og-x" data-og="x" aria-label="${st === "missed" ? "Vrati u otvoreno" : "Propušteno"}" aria-pressed="${st === "missed"}">${IC.x}</button>`}
+      <button type="button" class="og-more" data-og="more" aria-label="Opcije">${IC.more}</button>`
+      }
     </li>`;
   }
   const listHTML = (key) => {
@@ -1160,6 +1164,7 @@ window.SKOrg = function (X) {
         tapCheck(t);
         if (t.status !== "done" && !reduce) pop(b);
       } else if (a === "x" && t) tapMiss(t);
+      else if (a === "del" && t) delTask(t);
       else if (a === "more" && t) rowMenu(b, t);
       else if (a === "assign" && t) assignMenu(b, t);
       else if (a === "daymore") dayMenu(b, b.dataset.key);

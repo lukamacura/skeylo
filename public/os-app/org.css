@@ -497,7 +497,16 @@
 
 /* cilj nedelje: dugme "Dodeli danu" i dani kojima je dodeljen */
 .og-row.og-wrow {
-  grid-template-columns: 36px minmax(0, 1fr) 36px 36px 36px;
+  grid-template-columns: 36px minmax(0, 1fr) 36px 36px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .og-row .og-del {
+    opacity: 0;
+  }
+  .og-row:hover .og-del,
+  .og-row .og-del:focus-visible {
+    opacity: 1;
+  }
 }
 .og-as {
   width: 36px;
