@@ -894,6 +894,32 @@ window.SKOrg = function (X) {
 
   function rowMenu(btn, t) {
     const day = t.scope === "day";
+    /* cilj nedelje: samo dodela danu i brisanje (izmena je klik na tekst, redosled prevlačenjem) */
+    if (!day) {
+      openMenu(btn, [
+        {
+          id: "assign",
+          label: "Dodeli danu…",
+          ic: IC.cal,
+          run: () => {
+            const b = root().querySelector(
+              `.og-row[data-id="${CSS.escape(t.id)}"] [data-og="assign"]`,
+            );
+            assignMenu(b || btn, t);
+            return "keep";
+          },
+        },
+        "-",
+        {
+          id: "del",
+          label: "Obriši",
+          ic: IC.trash,
+          danger: true,
+          run: () => delTask(t),
+        },
+      ]);
+      return;
+    }
     const next = day ? addDays(t.date, 1) : addDays(t.date, 7);
     const pick = day
       ? days7(monday(t.date))
@@ -914,23 +940,6 @@ window.SKOrg = function (X) {
     const l = listOf(t.scope, t.date),
       i = l.findIndex((x) => x.id === t.id);
     const items = [
-      ...(day
-        ? []
-        : [
-            {
-              id: "assign",
-              label: "Dodeli danu…",
-              ic: IC.cal,
-              run: () => {
-                const li = root().querySelector(
-                  `.og-row[data-id="${CSS.escape(t.id)}"] [data-og="assign"]`,
-                );
-                assignMenu(li || btn, t);
-                return "keep";
-              },
-            },
-            "-",
-          ]),
       { id: "edit", label: "Izmeni", ic: IC.edit, run: () => startEdit(t.id) },
       {
         id: "note",
