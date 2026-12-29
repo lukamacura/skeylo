@@ -3,6 +3,10 @@ import type { NextConfig } from "next";
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
 
 const nextConfig: NextConfig = {
+  // Fontovi i znak za naslovnu sliku izveštaja (src/lib/report-card) idu uz serversku funkciju.
+  outputFileTracingIncludes: {
+    "/crm/**": ["./src/lib/report-card/*.{ttf,png}"],
+  },
   // Fajlovi editora za crteže: nazivi u assets sadrže hash, a fontovi se menjaju samo sa
   // novom verzijom Excalidraw-a. Bez ovoga bi se svi proveravali pri svakom otvaranju.
   async headers() {

@@ -1,10 +1,10 @@
 // /crm/<klijent>/izvestaj/<id>: link izveštaja koji se šalje klijentu („Kopiraj izveštaj“ u OS-u).
 // CRM koristi hash rute, a deo posle # nikad ne stigne do servera, pa WhatsApp, Viber i Slack
-// ne bi znali o kom izveštaju je reč. Ova stranica im daje naziv i sliku iz Loom-a, a
+// ne bi znali o kom izveštaju je reč. Ova stranica im daje naziv i naslovnu sliku (slika/), a
 // klijenta odmah prebaci na izveštaj u CRM-u (tamo i dalje važi prijava).
-// Bez prijave se vide samo naziv izveštaja i slika videa; sadržaj nikad.
-import { supabaseAdmin } from "@/lib/supabase-admin";
-import { CRM_CLIENTS } from "@/lib/crm-clients";
+// Bez prijave se vide samo naziv izveštaja; sadržaj nikad.
+import { createHash } from "node:crypto";
+import { getLinkedReport, isCrmClient, reportTitle } from "@/lib/report-link";
 
 export const dynamic = "force-dynamic";
 
@@ -22,55 +22,14 @@ const esc = (s: string) =>
       ]!,
   );
 
-/* slika videa; null ako je nema ili servis ne odgovori na vreme */
-async function videoImage(url: string): Promise<string | null> {
-  const yt =
-    /(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/))([\w-]{11})/.exec(
-      url,
-    );
-  if (yt) return `https://i.ytimg.com/vi/${yt[1]}/hqdefault.jpg`;
-
-  const loom = /loom\.com\/(?:share|embed)\/([0-9a-z]{10,})/i.exec(url);
-  if (!loom) return null;
-  try {
-    const signal = AbortSignal.timeout(3000);
-    const r = await fetch(
-      `https://www.loom.com/v1/oembed?url=https://www.loom.com/share/${loom[1]}`,
-      { signal, cache: "no-store" },
-    );
-    if (!r.ok) return null;
-    const thumb = (await r.json()).thumbnail_url;
-    if (typeof thumb !== "string" || !thumb.startsWith("https://cdn.loom.com/"))
-      return null;
-    // Loom daje GIF od preko 1 MB, što WhatsApp ne prikaže; ista slika postoji i kao mali JPG
-    const jpg = thumb.replace(/\.gif$/, ".jpg");
-    const h = await fetch(jpg, { method: "HEAD", signal, cache: "no-store" });
-    return h.ok ? jpg : null;
-  } catch {
-    return null;
-  }
-}
-
 export async function GET(
   req: Request,
   { params }: { params: Promise<{ client: string; id: string }> },
 ) {
   const { client, id } = await params;
-  if (!Object.hasOwn(CRM_CLIENTS, client))
-    return new Response("Not found", { status: 404 });
+  if (!isCrmClient(client)) return new Response("Not found", { status: 404 });
 
-  // docs/os/report-link.sql: server nema pristup os.docs, samo ova četiri polja
-  const { data, error } = await supabaseAdmin
-    .schema("os")
-    .rpc("report_link_get", { p_client: CRM_CLIENTS[client], p_id: id });
-  if (error) console.error("[izvestaj]", error.message);
-
-  const r = data as {
-    title?: string;
-    monthId?: string;
-    loom?: string;
-    chunks?: number;
-  } | null;
+  const r = await getLinkedReport(client, id);
   // obrisan ili nepoznat izveštaj: samo CRM
   if (!r?.monthId)
     return new Response(null, {
@@ -81,10 +40,10 @@ export async function GET(
   const type = r.chunks === 0 ? "loom" : "pisani"; // isto kao hasDoc u OS-u i CRM-u
   const to = `/crm/${client}#reporting.${encodeURIComponent(r.monthId)}.${type}.${encodeURIComponent(id)}`;
   const origin = new URL(req.url).origin;
-  const image =
-    (await videoImage(r.loom || "")) ||
-    `${origin}/crm-app/img/link-${client}.jpg`;
-  const title = esc(r.title || "Izveštaj");
+  const name = reportTitle(r);
+  const v = createHash("sha1").update(name).digest("hex").slice(0, 8);
+  const image = `${origin}/crm/${client}/izvestaj/${encodeURIComponent(id)}/slika?v=${v}`;
+  const title = esc(name);
 
   return new Response(
     `<!doctype html>
@@ -96,6 +55,9 @@ export async function GET(
 <meta property="og:title" content="${title}">
 <meta property="og:description" content="${esc(NAMES[client] || "Skeylo")}">
 <meta property="og:image" content="${esc(image)}">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <style>html{background:#140a0e}a{color:#fff;font:16px sans-serif}</style>
 <script>location.replace(${JSON.stringify(to).replace(/</g, "\\u003c")})</script>
