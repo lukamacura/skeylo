@@ -133,7 +133,11 @@
 
   /* Napomene koje uvek stoje na fakturi (total = zbir stavki, za avans). */
   function notesOf(f, total) {
-    const out = ["Obveznik nije u sistemu PDV-a."];
+    const out = [
+      avansiOf(f).length
+        ? "PDV nije obračunat: obveznik nije u sistemu PDV-a (član 33. Zakona o porezu na dodatu vrednost)."
+        : "Obveznik nije u sistemu PDV-a.",
+    ];
     if (f.vrsta === "predracun") {
       /* predračun je poziv na avansno plaćanje, ne račun: ne ulazi u KPO */
       const racun = (f.izdavalac || {}).tekuci_racun;
@@ -272,7 +276,25 @@
             ["Broj:", f.broj],
             ["Datum izdavanja:", date(f.datum_izdavanja)],
             ["Mesto izdavanja:", f.mesto_izdavanja],
-            ["Datum prometa:", span(f.datum_prometa_od, f.datum_prometa_do)],
+            // faktura sa avansom: period usluge posebno, a promet je poslednji dan perioda
+            ...(avansiOf(f).length
+              ? [
+                  [
+                    "Period usluge:",
+                    f.datum_prometa_od !== f.datum_prometa_do &&
+                      span(f.datum_prometa_od, f.datum_prometa_do),
+                  ],
+                  [
+                    "Datum prometa:",
+                    date(f.datum_prometa_do || f.datum_prometa_od),
+                  ],
+                ]
+              : [
+                  [
+                    "Datum prometa:",
+                    span(f.datum_prometa_od, f.datum_prometa_do),
+                  ],
+                ]),
             f.storno_za ? ["Storno fakture:", f.storno_za] : null,
           ]
     ).filter((r) => r && r[1]);
@@ -386,14 +408,14 @@
     if (rows) {
       const lx = R - 140;
       let ry = y + 26;
-      text(lx, ry, "Ukupno", 9.5, false, C.gray, "r");
+      text(lx, ry, "Ukupna vrednost", 9.5, false, C.gray, "r");
       text(R - 12, ry, money(total) + " RSD", 9.5, true, C.dark, "r");
       for (const a of av) {
         ry += 16;
         text(
           lx,
           ry,
-          `Avans uplaćen ${date(a.datum_uplate)} po predračunu ${a.broj}`,
+          `Umanjenje za avans po predračunu ${a.broj}, uplaćen ${date(a.datum_uplate)}`,
           9.5,
           false,
           C.gray,
@@ -418,11 +440,7 @@
     text(
       bx + 12,
       by + 22,
-      f.storno_za
-        ? "IZNOS STORNA"
-        : rows
-          ? "PREOSTALO ZA UPLATU"
-          : "UKUPNO ZA UPLATU",
+      f.storno_za ? "IZNOS STORNA" : rows ? "ZA UPLATU" : "UKUPNO ZA UPLATU",
       10.5,
       true,
       C.dark,

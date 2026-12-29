@@ -11,7 +11,8 @@
           #fak-{id}            nacrt = forma, izdata = pregled
           #fak-pr-nova         novi predračun (~k{klijent}, ~{id} = dupliraj); #fak-pr-{id} nacrt/pregled
    Predračun (os.predracuni, RPC pred_*) nije faktura: ne ulazi u KPO ni u limite. Uplaćen predračun je
-   avans; konačna faktura nosi pun iznos usluge, a avans se odbija samo od iznosa za uplatu.
+   avans; faktura nosi pun iznos usluge, a avans se odbija samo od iznosa za uplatu. Isti avans može na
+   više faktura, svaka sa svojim delom (os.faktura_avansi, docs/fakture); ostatak se uvek računa.
    Izgled fakture (pregled i PDF) je u fakture-doc.js. Novac je u parama (ceo broj). */
 window.SKFakture = function (X) {
   "use strict";
@@ -261,8 +262,24 @@ window.SKFakture = function (X) {
   const hrefOf = (d) => (d.pr ? "fak-pr-" : "fak-") + d.id;
   /* faktura čiji je ceo iznos pokriven avansom */
   const byAvans = (f) => !f.pr && f.av > 0 && f.av >= f.uk;
-  /* uplaćen predračun čiji avans još nije uračunat ni u jednu fakturu */
-  const freeAvans = (p) => p.pr && p.status === "placen" && !p.faktura_id;
+  /* fakture koje koriste avans predračuna: [{f, iznos}] po broju. Nacrt rezerviše iznos, a stornirana
+     ga vraća (isto računa os.pred_iskorisceno u bazi). */
+  const usesOf = (p) =>
+    S.fk
+      .flatMap((f) =>
+        f.avansi
+          .filter((a) => a.id === p.id)
+          .map((a) => ({ f, iznos: a.iznos })),
+      )
+      .sort((a, b) => byNewest(b.f, a.f));
+  const usedOf = (p, skip) =>
+    usesOf(p)
+      .filter((u) => u.f.status !== "stornirana" && u.f.id !== skip)
+      .reduce((s, u) => s + u.iznos, 0);
+  /* preostali avans u parama (skip = faktura koja se upravo menja) */
+  const restOf = (p, skip) =>
+    p.status === "placen" ? p.upl - usedOf(p, skip) : 0;
+  const freeAvans = (p) => p.pr && restOf(p) > 0;
   const nextPrNo = (god, skip) =>
     S.pr
       .filter((p) => p.godina === god && p.id !== skip)
@@ -746,14 +763,16 @@ window.SKFakture = function (X) {
       )
       .join("")}</nav>`;
   }
-  /* predračun: nacrt → čeka uplatu (ili istekao) → plaćen → fakturisan; ili poništen */
+  /* predračun: nacrt → čeka uplatu (ili istekao) → plaćen (neiskorišćen, delimično, iskorišćen); ili poništen */
   const prLabel = (p) => {
     if (p.status === "nacrt") return ["nacrt", "Nacrt"];
     if (p.status === "ponisten") return ["stornirana", "Poništen"];
     if (p.status === "placen")
-      return p.faktura_id
-        ? ["fakturisan", "Fakturisan"]
-        : ["placena", "Plaćen"];
+      return !usedOf(p)
+        ? ["placena", "Neiskorišćen"]
+        : restOf(p) > 0
+          ? ["placena", "Delimično iskorišćen"]
+          : ["fakturisan", "Iskorišćen"];
     if (p.vazi_do && p.vazi_do < today()) return ["kasni", "Istekao"];
     return ["izdata", "Čeka uplatu"];
   };
@@ -761,7 +780,8 @@ window.SKFakture = function (X) {
     if (f.pr) return prLabel(f);
     if (isStorno(f)) return ["storno", "Storno"];
     if (f.status === "nacrt") return ["nacrt", "Nacrt"];
-    if (f.status === "placena") return ["placena", "Plaćena"];
+    if (f.status === "placena")
+      return ["placena", byAvans(f) ? "Plaćeno avansom" : "Plaćena"];
     if (f.status === "stornirana") return ["stornirana", "Stornirana"];
     if (f.rok_placanja && f.rok_placanja < today()) {
       const n = D.days(f.rok_placanja, today());
@@ -968,8 +988,8 @@ window.SKFakture = function (X) {
     ["", "Svi statusi"],
     ["nacrt", "Nacrti"],
     ["ceka", "Čekaju uplatu"],
-    ["avans", "Plaćeni, bez fakture"],
-    ["fakturisani", "Fakturisani"],
+    ["avans", "Sa preostalim avansom"],
+    ["fakturisani", "Iskorišćeni"],
     ["ponisteni", "Poništeni"],
   ];
   const prStOk = (p, st) =>
@@ -977,19 +997,19 @@ window.SKFakture = function (X) {
     (st === "nacrt" && p.status === "nacrt") ||
     (st === "ceka" && p.status === "izdat") ||
     (st === "avans" && freeAvans(p)) ||
-    (st === "fakturisani" && p.status === "placen" && !!p.faktura_id) ||
+    (st === "fakturisani" && p.status === "placen" && !freeAvans(p)) ||
     (st === "ponisteni" && p.status === "ponisten");
   function prTiles(rows) {
     const wait = rows.filter((p) => p.status === "izdat"),
       paid = rows.filter((p) => p.status === "placen"),
-      open = paid.filter((p) => !p.faktura_id);
+      open = paid.filter(freeAvans);
     const cnt = (n) =>
       `${n} ${plural(n, "predračun", "predračuna", "predračuna")}`;
     const sum = (a, k) => a.reduce((s, p) => s + p[k], 0);
     return `<div class="fk-tiles">
       <div class="fk-tile"><span>Čeka uplatu</span><b>${money(sum(wait, "uk"))}</b><small>${cnt(wait.length)}</small></div>
       <div class="fk-tile"><span>Uplaćen avans</span><b>${money(sum(paid, "upl"))}</b><small>${cnt(paid.length)}</small></div>
-      <div class="fk-tile${open.length ? " late" : ""}"><span>Za konačnu fakturu</span><b>${money(sum(open, "upl"))}</b><small>${open.length ? I.warn : ""}${cnt(open.length)}</small></div>
+      <div class="fk-tile${open.length ? " late" : ""}"><span>Preostali avans</span><b>${money(open.reduce((s, p) => s + restOf(p), 0))}</b><small>${open.length ? I.warn : ""}${cnt(open.length)}</small></div>
     </div>`;
   }
   function renderPrList() {
@@ -1198,16 +1218,14 @@ window.SKFakture = function (X) {
         ["prcancel", I.storno, "Poništi", "danger"],
       ];
     else if (p.status === "placen") {
-      const f = p.faktura_id && fkOf(p.faktura_id);
-      out = p.faktura_id
-        ? [f && ["openfak", I.doc, `Faktura ${f.broj}`], pdf, finAct, dup]
-        : [
-            ["prfak", I.send, "Napravi konačnu fakturu"],
-            pdf,
-            finAct,
-            ["prunpaid", I.undo, "Vrati na neplaćen"],
-            dup,
-          ];
+      // vraćanje uplate iskorišćenog avansa odbija baza i nabraja fakture
+      out = [
+        freeAvans(p) && ["prfak", I.send, "Napravi fakturu sa avansom"],
+        pdf,
+        finAct,
+        ["prunpaid", I.undo, "Vrati na neplaćen"],
+        dup,
+      ];
     } else out = [pdf, dup];
     if (del) out.push(del);
     return out.filter(Boolean);
@@ -1330,7 +1348,8 @@ window.SKFakture = function (X) {
   function paidSheet(f) {
     sheet(
       `<h3>Plaćena faktura ${esc(f.broj)}</h3>
-       <div class="fk-sum"><span>${esc(kupacOf(f))}</span><b>${money(f.uk)} RSD</b></div>
+       <div class="fk-sum"><span>${esc(kupacOf(f))}</span><b>${money(f.uk - f.av)} RSD</b></div>
+       ${f.av > 0 ? `<p>Avans od ${money(f.av)} RSD je već uplaćen, pa se evidentira samo ostatak.</p>` : ""}
        <label class="fk-f"><span>Datum uplate</span><input name="d" type="date" value="${today()}" required></label>
        <p class="fk-err"></p>
        <div class="row2"><button type="button" class="pill" data-close>Otkaži</button><button type="submit" class="pill solid">${I.check}Označi kao plaćenu</button></div>`,
@@ -1374,10 +1393,6 @@ window.SKFakture = function (X) {
     const s = keep(r.data);
     const o = fkOf(f.id);
     if (o) o.status = "stornirana";
-    // avans stornirane fakture ponovo je slobodan za ispravljenu fakturu (isto radi baza)
-    S.pr.forEach((p) => {
-      if (p.faktura_id === f.id) p.faktura_id = null;
-    });
     let bytes = null;
     try {
       bytes = await makePdf(s);
@@ -1401,7 +1416,6 @@ window.SKFakture = function (X) {
     if (a === "prpaid") return prPaidSheet(p);
     if (a === "prunpaid") return busy(btn, () => setPrPaid(p, null));
     if (a === "prfak") return nav("fak-nova~p" + p.id);
-    if (a === "openfak") return nav("fak-" + p.faktura_id);
     if (a === "fin") {
       const fin = X.fin && X.fin();
       return fin && fin.fromInvoice(pubPr(p)).catch((e) => toast(errText(e)));
@@ -1528,8 +1542,8 @@ window.SKFakture = function (X) {
     const k = klOf(st.klijent_id);
     const prev = lastFor(st.klijent_id, st.id);
     // avans drugog klijenta ne može na ovu fakturu
-    st.avansi = (st.avansi || []).filter((id) => {
-      const p = prOf(id);
+    st.avansi = (st.avansi || []).filter((a) => {
+      const p = prOf(a.id);
       return p && p.klijent_id === st.klijent_id;
     });
     if (!touched.promet) {
@@ -1557,6 +1571,14 @@ window.SKFakture = function (X) {
             ];
     }
   }
+  const lastUse = (p) =>
+    (
+      usesOf(p)
+        .filter((u) => u.f.status !== "stornirana")
+        .pop() || {}
+    ).f;
+  /* avans na formi: {id, iznosS, auto}; auto = iznos prati vrednost fakture dok ga niko ne upiše */
+  const avIn = (id) => ({ id, iznosS: "", auto: true });
   function fresh({ klijent, src, fix, avans }) {
     const t = today();
     const active = S.kl.filter((k) => !k.arhiviran);
@@ -1578,15 +1600,25 @@ window.SKFakture = function (X) {
       datum_izdavanja: t,
       mesto_izdavanja: (S.iz && S.iz.mesto_izdavanja) || "",
       napomene: "",
-      src: src || avans || null,
+      // sledeća faktura po istom predračunu kreće od stavki prethodne
+      src: src || (avans && lastUse(avans)) || avans || null,
       avansi: [],
       touched: {},
       dirty: false,
     };
     if (avans && avans.period_od) {
-      // konačna faktura za predračun: promet je period sa predračuna
-      st.datum_prometa_od = avans.period_od;
-      st.datum_prometa_do = avans.period_do || avans.period_od;
+      // period se nastavlja na poslednju fakturu sa ovim avansom, najviše do kraja meseca ili predračuna
+      const last = usesOf(avans)
+        .filter((u) => u.f.status !== "stornirana" && u.f.datum_prometa_do)
+        .map((u) => u.f.datum_prometa_do)
+        .sort()
+        .pop();
+      const end = avans.period_do || avans.period_od;
+      const nx = last ? addDays(last, 1) : avans.period_od;
+      const od = nx > end ? end : nx;
+      const me = monthEnd(od);
+      st.datum_prometa_od = od;
+      st.datum_prometa_do = me < end ? me : end;
       st.touched.promet = true;
     }
     clientDefaults(st, st.touched);
@@ -1596,11 +1628,15 @@ window.SKFakture = function (X) {
       st.datum_prometa_do = src.datum_prometa_do || st.datum_prometa_do;
     }
     if (src && fix && src.avansi.length)
-      // ispravka fakture plaćene avansom: isti avans (storno ga je oslobodio)
+      // ispravka fakture sa avansom: isti iznosi (storno ih je oslobodio), najviše koliko je preostalo
       st.avansi = src.avansi
-        .map((a) => a.id)
-        .filter((id) => prOf(id) && freeAvans(prOf(id)));
-    if (avans && freeAvans(avans)) st.avansi = [avans.id];
+        .filter((a) => prOf(a.id) && freeAvans(prOf(a.id)))
+        .map((a) => ({
+          id: a.id,
+          iznosS: money(Math.min(a.iznos, restOf(prOf(a.id)))),
+          auto: false,
+        }));
+    if (avans && freeAvans(avans)) st.avansi = [avIn(avans.id)];
     st.poziv_na_broj = brojOf(st.redni_broj, yearOf(t));
     return st;
   }
@@ -1658,7 +1694,11 @@ window.SKFakture = function (X) {
   }
   function fromDraft(f) {
     return {
-      avansi: (f.avansi || []).map((a) => a.id),
+      avansi: (f.avansi || []).map((a) => ({
+        id: a.id,
+        iznosS: money(a.iznos),
+        auto: false,
+      })),
       id: f.id,
       klijent_id: f.klijent_id,
       redni_broj: f.redni_broj,
@@ -1741,11 +1781,7 @@ window.SKFakture = function (X) {
       st.datum_prometa_do &&
       st.datum_prometa_od > st.datum_prometa_do
     )
-      save.push(
-        pr
-          ? "Period usluge: datum „od“ je posle datuma „do“."
-          : "Datum prometa „od“ je posle datuma „do“.",
-      );
+      save.push("Period usluge: datum „od“ je posle datuma „do“.");
     const pd = st.datum_prometa_do || st.datum_prometa_od;
     // predračun se izdaje unapred, pa period posle datuma izdavanja nije greška
     if (!pr && pd && st.datum_izdavanja && pd > st.datum_izdavanja)
@@ -1768,39 +1804,63 @@ window.SKFakture = function (X) {
     });
     if (!items.some((s) => !s.empty)) issue.push("Dodaj bar jednu stavku.");
     else if (total <= 0) issue.push("Iznos za uplatu mora biti veći od nule.");
-    /* avans (samo faktura): izabrani uplaćeni predračuni istog klijenta */
+    /* avans (samo faktura): delovi uplaćenih predračuna istog klijenta. Auto iznos je manji od
+       preostalog avansa i dela fakture koji nije pokriven; iste granice proverava i baza. */
+    let open = pr
+      ? 0
+      : total -
+        (st.avansi || []).reduce((s, a) => {
+          const v = a.auto ? 0 : parseMoney(a.iznosS);
+          return s + (v > 0 ? v : 0);
+        }, 0);
     const avs = pr
       ? []
-      : (st.avansi || []).map((id) => {
-          const p = prOf(id);
-          return p
-            ? {
-                id,
-                broj: p.broj,
-                datum_uplate: p.datum_uplate,
-                iznos: p.upl,
-                ok:
-                  p.status === "placen" &&
-                  p.klijent_id === st.klijent_id &&
-                  (!p.faktura_id || p.faktura_id === st.id),
-              }
-            : { id, broj: "?", datum_uplate: "", iznos: 0, ok: false };
+      : (st.avansi || []).map((a) => {
+          const p = prOf(a.id);
+          if (!p || p.status !== "placen" || p.klijent_id !== st.klijent_id) {
+            const broj = p ? p.broj : "?";
+            save.push(`Avans ${broj} više nije slobodan. Skini ga sa fakture.`);
+            return { id: a.id, broj, datum_uplate: "", iznos: 0, ok: false };
+          }
+          const rest = restOf(p, st.id);
+          let iznos = parseMoney(a.iznosS);
+          if (a.auto) {
+            iznos = Math.max(0, Math.min(rest, open));
+            open -= iznos;
+          }
+          let bad = "";
+          if (iznos != null && !Number.isFinite(iznos))
+            bad = `Avans ${p.broj}: proveri iznos.`;
+          else if (!(iznos > 0))
+            bad =
+              a.auto && total <= 0
+                ? `Avans ${p.broj}: prvo upiši cenu stavke.`
+                : `Avans ${p.broj}: upiši iznos veći od nule ili ga skini sa fakture.`;
+          else if (iznos > rest)
+            bad = `Avans ${p.broj}: preostalo je ${money(rest)} RSD.`;
+          if (bad) save.push(bad);
+          return {
+            id: a.id,
+            broj: p.broj,
+            datum_uplate: p.datum_uplate,
+            iznos: Number.isFinite(iznos) ? iznos : 0,
+            auto: !!a.auto,
+            bad: !!bad,
+            ok: iznos > 0,
+          };
         });
-    avs
-      .filter((a) => !a.ok)
-      .forEach((a) =>
-        save.push(`Avans ${a.broj} više nije slobodan. Skini ga sa fakture.`),
-      );
     const avans = avs.filter((a) => a.ok).reduce((s, a) => s + a.iznos, 0);
-    if (avans > 0 && total > 0 && avans > total)
-      issue.push("Avans je veći od iznosa fakture.");
+    if (avans > total)
+      save.push(
+        `Avans (${money(avans)} RSD) je veći od vrednosti fakture (${money(total)} RSD).`,
+      );
     if (!pr && !avs.length && st.klijent_id) {
       const free = S.pr.filter(
         (p) => p.klijent_id === st.klijent_id && freeAvans(p),
       );
       if (free.length)
         warn.push(
-          `Klijent ima uplaćen avans bez fakture: ${free.map((p) => p.broj).join(", ")}.`,
+          `Klijent ima neiskorišćen avans: ${free.map((p) => `${p.broj} (${money(restOf(p))} RSD)`).join(", ")}.`,
         );
     }
     return {
@@ -1913,8 +1973,8 @@ window.SKFakture = function (X) {
         <section class="fk-sec fk-g2">
           <label class="fk-f"><span>${pr ? "Broj predračuna" : "Broj fakture"}</span><span class="fk-no">${pr ? '<b class="fk-no-p">PR-</b>' : ""}<input name="redni_broj" value="${st.redni_broj ? pad2(st.redni_broj) : ""}" inputmode="numeric" maxlength="5" autocomplete="off"><b id="fkGod">/${god}</b></span></label>
           <label class="fk-f"><span>Datum izdavanja</span><input name="datum_izdavanja" type="date" value="${esc(st.datum_izdavanja)}"></label>
-          <label class="fk-f"><span>${pr ? "Period usluge od" : "Promet od"}</span><input name="datum_prometa_od" type="date" value="${esc(st.datum_prometa_od || "")}"></label>
-          <label class="fk-f"><span>${pr ? "Period usluge do" : "Promet do"}</span><input name="datum_prometa_do" type="date" value="${esc(st.datum_prometa_do || "")}"></label>
+          <label class="fk-f"><span>Period usluge od</span><input name="datum_prometa_od" type="date" value="${esc(st.datum_prometa_od || "")}"></label>
+          <label class="fk-f"><span>Period usluge do</span><input name="datum_prometa_do" type="date" value="${esc(st.datum_prometa_do || "")}"></label>
           <label class="fk-f"><span>${pr ? "Važi do" : "Rok plaćanja"} <em id="fkRokN"></em></span><input name="rok_placanja" type="date" value="${esc(st.rok_placanja || "")}"></label>
           <label class="fk-f"><span>Mesto izdavanja</span><input name="mesto_izdavanja" value="${esc(st.mesto_izdavanja)}" autocomplete="off"></label>
           <label class="fk-f fk-span2"><span>Poziv na broj</span><input name="poziv_na_broj" value="${esc(st.poziv_na_broj)}" autocomplete="off"></label>
@@ -1973,47 +2033,87 @@ window.SKFakture = function (X) {
     t.style.height = "auto";
     t.style.height = t.scrollHeight + 2 + "px";
   }
-  /* avansi koje faktura može da uračuna: uplaćeni predračuni klijenta bez fakture (+ već izabrani) */
+  /* avansi koje faktura može da koristi: predračuni klijenta sa ostatkom (+ već izabrani) */
   function paintAvans() {
     const box = $("#fkAvSec");
     if (!box || !ed || ed.pr) return;
-    const sel = new Set(ed.avansi || []);
+    const sel = new Map((ed.avansi || []).map((a) => [a.id, a]));
     const list = S.pr.filter(
       (p) =>
         p.klijent_id === ed.klijent_id &&
-        (sel.has(p.id) ||
-          (p.status === "placen" && (!p.faktura_id || p.faktura_id === ed.id))),
+        (sel.has(p.id) || restOf(p, ed.id) > 0),
     );
     box.hidden = !list.length;
     box.innerHTML = list.length
       ? `<div class="fk-sec-h"><h2>Avans</h2></div>
         <div class="fk-av">${list
           .map((p) => {
-            const ok =
-              p.status === "placen" &&
-              (!p.faktura_id || p.faktura_id === ed.id);
-            return `<label class="fk-avc${sel.has(p.id) ? " on" : ""}${ok ? "" : " bad"}">
-              <input type="checkbox" name="av" value="${esc(p.id)}"${sel.has(p.id) ? " checked" : ""}>
-              <span class="fk-avk" aria-hidden="true">${I.check}</span>
-              <span class="fk-avb">${esc(p.broj)}</span>
-              <span class="fk-avd">${p.datum_uplate ? esc(D.date(p.datum_uplate)) : "—"}</span>
-              <b class="fk-ava">${money(p.upl || p.uk)}</b>
-            </label>`;
+            const a = sel.get(p.id),
+              id = esc(p.id);
+            return `<div class="fk-avw">
+              <label class="fk-avc${a ? " on" : ""}${p.status === "placen" ? "" : " bad"}">
+                <input type="checkbox" name="av" value="${id}"${a ? " checked" : ""}>
+                <span class="fk-avk" aria-hidden="true">${I.check}</span>
+                <span class="fk-avb">${esc(p.broj)}</span>
+                <span class="fk-avd">${p.datum_uplate ? "uplaćen " + esc(D.date(p.datum_uplate)) : "—"}</span>
+              </label>
+              <dl class="fk-avn">
+                <div><dt>Plaćeno</dt><dd>${money(p.upl)}</dd></div>
+                <div><dt>Iskorišćeno</dt><dd>${money(usedOf(p, ed.id))}</dd></div>
+                <div><dt>Preostalo</dt><dd>${money(restOf(p, ed.id))}</dd></div>
+              </dl>
+              ${
+                a
+                  ? `<div class="fk-avx">
+                <label class="fk-f"><span>Iznos avansa koji se koristi (RSD)</span><input name="avi" data-av="${id}" value="${esc(a.iznosS)}" inputmode="decimal" placeholder="0,00" autocomplete="off"></label>
+                <div class="fk-avq" role="group" aria-label="Brzi izbor iznosa">
+                  <button type="button" class="pill sm" data-avq="1" data-av="${id}">Ceo ostatak</button>
+                  <button type="button" class="pill sm" data-avq="2" data-av="${id}">1/2</button>
+                  <button type="button" class="pill sm" data-avq="3" data-av="${id}">1/3</button>
+                </div>
+              </div>`
+                  : ""
+              }
+            </div>`;
           })
           .join("")}</div>`
       : "";
+  }
+  /* prečice: razlomak ukupno plaćenog, najviše preostali avans i nepokriven deo fakture */
+  function avQuick(id, n) {
+    const p = prOf(id),
+      a = (ed.avansi || []).find((x) => x.id === id);
+    if (!p || !a) return;
+    const c = calc(ed);
+    const rest = restOf(p, ed.id);
+    let v = n === 1 ? rest : Math.min(rest, Math.round(p.upl / n));
+    if (c.total > 0) {
+      const other = c.avs
+        .filter((x) => x.id !== id && !x.auto)
+        .reduce((s, x) => s + x.iznos, 0);
+      v = Math.max(0, Math.min(v, c.total - other));
+    }
+    a.iznosS = money(v);
+    a.auto = false;
+    ed.dirty = true;
+    paintAvans();
+    update();
   }
   let prevQ = false;
   function update(now) {
     if (!ed) return;
     const c = calc(ed);
     $("#fkTot").textContent = money(c.total - c.avans) + " RSD";
-    $("#fkTotL").textContent = c.avans
-      ? "Preostalo za uplatu"
-      : "Ukupno za uplatu";
+    $("#fkTotL").textContent = c.avans ? "Za uplatu" : "Ukupno za uplatu";
     $("#fkTotS").textContent = c.avans
       ? `Ukupno ${money(c.total)} · avans −${money(c.avans)}`
       : "";
+    c.avs.forEach((a) => {
+      const t = $(`[name=avi][data-av="${a.id}"]`);
+      if (!t) return;
+      if (a.auto) t.value = a.iznos ? money(a.iznos) : "";
+      t.closest(".fk-f").classList.toggle("bad", !!a.bad);
+    });
     $("#fkGod").textContent = "/" + c.god;
     $$(".fk-it").forEach((row, i) => {
       const s = c.items[i];
@@ -2072,6 +2172,11 @@ window.SKFakture = function (X) {
       return update();
     }
     if (t.name === "av") return; // avans se menja na change
+    if (t.name === "avi") {
+      const a = st.avansi.find((x) => x.id === t.dataset.av);
+      if (a) Object.assign(a, { iznosS: t.value, auto: false });
+      return update();
+    }
     if (t.name === "redni_broj") {
       st.redni_broj = parseInt(t.value.replace(/\D/g, ""), 10) || 0;
       fitNo(t);
@@ -2093,13 +2198,12 @@ window.SKFakture = function (X) {
       st = ed;
     if (!st || !t.name) return;
     if (t.name === "av") {
-      const set = new Set(st.avansi || []);
-      if (t.checked) set.add(t.value);
-      else set.delete(t.value);
-      st.avansi = [...set];
+      st.avansi = (st.avansi || []).filter((a) => a.id !== t.value);
+      if (t.checked) st.avansi.push(avIn(t.value));
       st.dirty = true;
-      const lb = t.closest(".fk-avc");
-      if (lb) lb.classList.toggle("on", t.checked);
+      paintAvans();
+      const back = $(`[name=av][value="${t.value}"]`);
+      if (back) back.focus({ preventScroll: true });
       return update();
     }
     if (t.name === "klijent_id") {
@@ -2167,6 +2271,12 @@ window.SKFakture = function (X) {
       row = t.closest && t.closest(".fk-it");
     if (t.name === "redni_broj" && ed && ed.redni_broj)
       fitNo(Object.assign(t, { value: pad2(ed.redni_broj) }));
+    if (t.name === "avi" && ed) {
+      const a = ed.avansi.find((x) => x.id === t.dataset.av);
+      const v = parseMoney(t.value);
+      if (a && Number.isFinite(v)) t.value = a.iznosS = money(v);
+      return;
+    }
     if (!row || !ed) return;
     const s = ed.stavke[+row.dataset.i];
     if (t.name === "cenaS") {
@@ -2201,6 +2311,8 @@ window.SKFakture = function (X) {
       paintItems();
       return update();
     }
+    const q = e.target.closest("[data-avq]");
+    if (q) return avQuick(q.dataset.av, +q.dataset.avq);
     const sv = e.target.closest("[data-save]");
     if (sv) return busy(sv, () => saveDraft());
     const is = e.target.closest("[data-issue]");
@@ -2245,7 +2357,9 @@ window.SKFakture = function (X) {
       poziv_na_broj: st.poziv_na_broj,
       napomene: st.napomene,
       stavke,
-      avansi: c.avs.filter((a) => a.ok).map((a) => a.id),
+      avansi: c.avs
+        .filter((a) => a.ok)
+        .map((a) => ({ id: a.id, iznos: paraStr(a.iznos) })),
     };
   }
   async function persist(st) {
@@ -2328,15 +2442,6 @@ window.SKFakture = function (X) {
         if (r.error) throw r.error;
         S.fk = S.fk.filter((x) => x.id !== f.id);
         if (orig) orig.status = back;
-        // isto kao u bazi: avans obrisane fakture je slobodan, a original posle brisanja storna ga vraća
-        S.pr.forEach((p) => {
-          if (p.faktura_id === f.id) p.faktura_id = null;
-        });
-        if (orig)
-          orig.avansi.forEach((a) => {
-            const p = prOf(a.id);
-            if (p) p.faktura_id = orig.id;
-          });
         kpoRows = null;
         const path = f.pdf_url || pdfPath(f);
         db()
@@ -2410,12 +2515,6 @@ window.SKFakture = function (X) {
     });
     if (r.error) throw r.error;
     const f = isPr ? keepPr(r.data) : keep(r.data);
-    // avans je sada uračunat u ovu fakturu (isto je upisala i baza)
-    if (!isPr)
-      f.avansi.forEach((a) => {
-        const p = prOf(a.id);
-        if (p) p.faktura_id = f.id;
-      });
     ed.dirty = false;
     let bytes = null,
       pdfErr = null;
@@ -2441,6 +2540,11 @@ window.SKFakture = function (X) {
     );
   }
 
+  const perOf = (f) => {
+    const a = f.pr ? f.period_od : f.datum_prometa_od,
+      b = f.pr ? f.period_do : f.datum_prometa_do;
+    return a && b && a !== b ? `${D.date(a)} – ${D.date(b)}` : D.date(a || b);
+  };
   /* ---------- izdata faktura: pregled + radnje ---------- */
   function renderView(f) {
     const k = kupacOf(f);
@@ -2464,6 +2568,7 @@ window.SKFakture = function (X) {
       ],
       f.av > 0 && ["Za uplatu", `${money(f.uk - f.av)} RSD`],
       ["Datum izdavanja", esc(D.date(f.datum_izdavanja))],
+      perOf(f) && ["Period usluge", esc(perOf(f))],
       !isStorno(f) &&
         !byAvans(f) && ["Rok plaćanja", esc(D.date(f.rok_placanja)) || "—"],
       f.status === "placena" && [
@@ -2509,11 +2614,8 @@ window.SKFakture = function (X) {
   /* ---------- izdat predračun: pregled + radnje ---------- */
   function renderPrView(p) {
     const [c, t] = prLabel(p);
-    const f = p.faktura_id ? fkOf(p.faktura_id) : null;
-    const per =
-      p.period_od && p.period_do && p.period_od !== p.period_do
-        ? `${D.date(p.period_od)} – ${D.date(p.period_do)}`
-        : D.date(p.period_od || p.period_do);
+    const uses = usesOf(p);
+    const per = perOf(p);
     const facts = [
       ["Kupac", esc(kupacOf(p))],
       ["Iznos", `<b class="fk-amt">${money(p.uk)} RSD</b>`],
@@ -2524,7 +2626,8 @@ window.SKFakture = function (X) {
         "Uplaćeno",
         `${esc(D.date(p.datum_uplate))} · ${money(p.upl)} RSD`,
       ],
-      f && ["Faktura", `<a href="#fak-${esc(f.id)}">${esc(f.broj)}</a>`],
+      p.status === "placen" && ["Iskorišćeno", `${money(usedOf(p))} RSD`],
+      p.status === "placen" && ["Preostalo", `<b>${money(restOf(p))} RSD</b>`],
     ].filter(Boolean);
     const acts = prActsOf(p);
     const note =
@@ -2536,6 +2639,16 @@ window.SKFakture = function (X) {
       <div class="fk-side">
         <div class="fk-ed-hd"><h1>Predračun ${esc(p.broj)}</h1><span class="fk-st ${c}">${esc(t)}</span></div>
         <dl class="fk-facts">${facts.map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join("")}</dl>
+        ${
+          uses.length
+            ? `<section class="fk-use"><h2>Fakture sa ovim avansom</h2>${uses
+                .map(
+                  ({ f, iznos }) =>
+                    `<a href="#fak-${esc(f.id)}"${f.status === "stornirana" ? ' class="off"' : ""}><b>${esc(f.broj)}</b><span>${esc(D.date(f.datum_izdavanja))}${f.status === "nacrt" ? " · nacrt" : f.status === "stornirana" ? " · stornirana, avans vraćen" : ""}<small>${esc(perOf(f)) || "—"}</small></span><b>${money(iznos)}</b></a>`,
+                )
+                .join("")}</section>`
+            : ""
+        }
         <div class="fk-acts">${acts
           .map(
             ([a, ic, label, cls], i) =>
