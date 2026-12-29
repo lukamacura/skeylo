@@ -14,6 +14,7 @@
     "test:nav-v2": "npx -y tsx --test tests/nav-v2/mcp.spec.mjs",
     "test:organisation": "npx -y tsx --test tests/organisation/mcp.spec.mjs && node --test tests/organisation/sql.test.mjs",
     "test:otkazane": "npx -y tsx --test tests/otkazane/mcp.spec.mjs && node --test tests/otkazane/sql.test.mjs",
+    "test:raspodela": "node --test tests/raspodela/stanje.test.mjs && npx -y tsx --test tests/raspodela/mcp.spec.mjs",
     "test:fakture": "node --test tests/fakture/sql.test.mjs",
     "prepare": "husky"
   },

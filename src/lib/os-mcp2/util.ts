@@ -44,8 +44,10 @@ export function stamp(ms: unknown): string {
 export const DATE = /^\d{4}-\d{2}-\d{2}$/;
 export const TIME = /^([01]?\d|2[0-3]):[0-5]\d$/;
 
-/* kratki id: prvih 8 znakova (id-jevi OS-a imaju 20) */
-export const sid = (id: string) => (id.length > 8 ? id.slice(0, 8) : id);
+/* kratki id: prvih 8 znakova (id-jevi OS-a imaju 20). Uplata, troškovi i isplate iste fakture
+   (fk-{faktura}…) počinju isto, pa idu celi. */
+export const sid = (id: string) =>
+  id.length > 8 && !id.startsWith("fk-") ? id.slice(0, 8) : id;
 
 export class ToolError extends OsError {}
 export function bad(msg: string): never {

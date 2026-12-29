@@ -4,9 +4,11 @@
                             exps: [{ amount, note }], nina, luka, filip, mihajlo (RSD), eq, doneAt, doneBy }
                             + forYear/forMonth = mesec projekta kad je štiklirano „za prošli mesec“
      fk-{faktura}_x{n}    troškovi iz raspodele (kind "exp", splitId)
-     fk-{faktura}_{član}  isplata (kind "pay", splitId), nastaje tek na „Isplatio“
-   Id-jevi su izvedeni iz fakture, pa dupli klik ili drugi uređaj ne pravi drugi upis. Da li je neko
-   isplaćen se ne pamti posebno: isplaćen je ako njegova isplata postoji u knjizi.
+     fk-{faktura}_{član}_{oznaka}  jedna isplata (kind "pay", splitId, who); može ih biti više.
+                            Do 29.12.2026. postojala je samo cela isplata, id fk-{faktura}_{član}.
+   Dodeljeno je u split, a isplaćeno i preostalo se UVEK računaju iz pay stavki (splitId + who), pa
+   izmena ili brisanje u Finance ili preko MCP-a odmah menja i prozor. Oznaka isplate nastaje kad se
+   polje otvori i važi do uspešnog upisa: dupli klik i ponovljen pokušaj pogađaju istu stavku.
    year/month su uvek mesec datuma (zarada se vidi kad je novac stigao); monthId je mesec projekta.
    Zbir troškova i svih delova mora da bude jednak uplati, inače evidencija ne može da se završi.
    Račun je u parama (ceo broj). window.SKRaspodela(X) pravi finance.js. */
@@ -114,7 +116,17 @@
     }
     return out;
   }
-  window.SKRaspodelaCalc = { equal, parseExps, part, trio };
+  /* stanje jedne osobe u parama: dodeljeno, isplaćeno (iz pay stavki) i preostalo */
+  function state(assigned, pays, rate) {
+    const a = Math.round((+assigned || 0) * 100),
+      paid = pays.reduce(
+        (s, p) =>
+          s + Math.round((+p.amount || 0) * (p.cur === "EUR" ? rate : 1) * 100),
+        0,
+      );
+    return { assigned: a, paid, left: a - paid };
+  }
+  window.SKRaspodelaCalc = { equal, parseExps, part, trio, state };
 
   window.SKRaspodela = function (X) {
     const { S, api, esc, toast, errMsg, IMG, RATE, MONTHS, I } = X;
@@ -133,21 +145,27 @@
     const rsd = (p) =>
       (p < 0 ? "−" : "") +
       (p % 100 ? X.nf2.format(Math.abs(p) / 100) : fmtR(Math.abs(p) / 100));
-    const paidOf = (id, w) => docOf(rowId(id, w));
-    const partsOf = (d) => {
-      const sp = d.split || {};
-      return ORDER.filter((w) => +sp[w] > 0).map((w) => ({
-        w,
-        amount: +sp[w],
-        pay: paidOf(d.id, w),
-      }));
-    };
+    const paysOf = (id, w) =>
+      (S.ledger || [])
+        .filter((p) => p.splitId === id && p.kind === "pay" && p.who === w)
+        .sort(
+          (a, b) =>
+            String(a.date).localeCompare(String(b.date)) ||
+            (a.createdAt || 0) - (b.createdAt || 0),
+        );
+    /* i osoba kojoj više ništa nije dodeljeno ostaje u spisku dok ima isplata */
+    const partsOf = (d) =>
+      ORDER.map((w) => {
+        const pays = paysOf(d.id, w);
+        return { w, pays, ...state((d.split || {})[w], pays, RATE) };
+      }).filter((p) => p.assigned > 0 || p.pays.length);
     const splits = () =>
       (S.ledger || []).filter((d) => d.kind === "in" && d.split);
     const waiting = () =>
       splits()
         .filter(
-          (d) => d.split.status !== "done" || partsOf(d).some((p) => !p.pay),
+          (d) =>
+            d.split.status !== "done" || partsOf(d).some((p) => p.left > 0),
         )
         .sort((a, b) => String(a.date).localeCompare(String(b.date)));
     const nameOf = (d) => {
@@ -229,58 +247,143 @@
         doneBy: me() ? me().id : null,
       };
       await api.upd("ledger", d.id, patch);
+      /* isplate ostaju kakve jesu; prate samo klijenta i mesec projekta */
+      const link = {
+        clientId: nd.clientId,
+        monthId: nd.monthId,
+        forYear: nd.forYear,
+        forMonth: nd.forMonth,
+      };
+      for (const p of (S.ledger || []).filter(
+        (x) => x.splitId === d.id && x.kind === "pay",
+      ))
+        if (Object.keys(link).some((k) => (p[k] || null) !== (link[k] || null)))
+          await api.upd("ledger", p.id, { ...link, ...stamp() });
     }
     const lock = new Set();
-    async function pay(id, w) {
-      const d = docOf(id),
-        key = rowId(id, w);
-      if (!can() || !d || lock.has(key) || docOf(key)) return;
-      const p = partsOf(d).find((x) => x.w === w);
-      if (!p || d.split.status !== "done") return;
+    /* polja za novu isplatu, po osobi; prežive ponovno crtanje prozora */
+    const mark = () =>
+      Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+    const pfOf = (w) =>
+      (R.pf[w] = R.pf[w] || {
+        a: "",
+        d: X.today(),
+        n: "",
+        id: mark(),
+        err: "",
+        sure: false,
+      });
+    /* provera iznosa i datuma; veće od preostalog traži još jedan klik */
+    function checkPay(o, left, cur) {
+      const amount = /^\s*[-−]/.test(o.a) ? 0 : parseAmount(o.a);
+      o.err = "";
+      if (!(amount > 0)) o.err = "Upiši iznos veći od 0.";
+      else if (!/^\d{4}-\d{2}-\d{2}$/.test(o.d)) o.err = "Izaberi datum.";
+      else {
+        const v = state(0, [{ amount, cur }], RATE).paid;
+        if (v > left && !o.sure) {
+          o.sure = true;
+          o.err = `To je ${rsd(v - Math.max(0, left))} RSD više od preostalog (${rsd(Math.max(0, left))} RSD). Potvrdi ako je tako.`;
+        } else return amount;
+      }
+      return 0;
+    }
+    async function pay(w) {
+      const d = cur(),
+        key = "pay:" + w;
+      if (!can() || !d || lock.has(key) || d.split.status !== "done") return;
+      const o = pfOf(w),
+        p = partsOf(d).find((x) => x.w === w),
+        amount = p && checkPay(o, p.left, "RSD");
+      if (!amount) {
+        paint();
+        return refocus(`a:${w}`, true);
+      }
+      const run = R,
+        id = rowId(d.id, w) + "_" + o.id;
       lock.add(key);
-      const date = X.today();
+      paint();
       try {
-        markFresh(key);
+        markFresh(id);
         await api.set(
           "ledger",
-          key,
+          id,
           childDoc(d, {
             kind: "pay",
             who: w,
-            amount: p.amount,
-            date,
-            ...ymd(date),
+            amount,
+            date: o.d,
+            ...ymd(o.d),
+            note: o.n.trim().slice(0, 120),
           }),
         );
+        delete run.pf[w];
         toast(
-          `${userOf(w).name} · ${rsd(Math.round(p.amount * 100))} RSD isplaćeno`,
-          () => unpay(id, w),
+          `${userOf(w).name} · ${rsd(Math.round(amount * 100))} RSD isplaćeno`,
+          () => delPay(id, true),
         );
       } catch (e) {
-        toast(errMsg(e));
+        o.err = errMsg(e);
       } finally {
         lock.delete(key);
         changed();
       }
     }
-    async function unpay(id, w) {
-      if (!can()) return;
+    async function savePay() {
+      const o = R && R.ed,
+        p = o && docOf(o.id);
+      if (!p || !can() || lock.has(o.id)) return;
+      const st = state(0, [p], RATE).paid,
+        part = partsOf(cur()).find((x) => x.w === p.who),
+        amount = checkPay(o, (part ? part.left : 0) + st, p.cur);
+      if (!amount) {
+        paint();
+        return refocus("ea", true);
+      }
+      const run = R;
+      lock.add(o.id);
+      paint();
       try {
-        await api.del("ledger", rowId(id, w));
-        toast(`${userOf(w).name}: isplata je poništena`);
+        await api.upd("ledger", o.id, {
+          amount,
+          date: o.d,
+          note: o.n.trim().slice(0, 120),
+          ...(o.d !== p.date ? ymd(o.d) : {}),
+          ...stamp(),
+        });
+        if (run.ed === o) run.ed = null;
+        toast("Isplata je sačuvana");
+      } catch (e) {
+        o.err = errMsg(e);
+      } finally {
+        lock.delete(o.id);
+        changed();
+      }
+    }
+    async function delPay(id, quiet) {
+      const p = docOf(id);
+      if (!can() || !p || lock.has(id)) return;
+      const { id: _, ...data } = p;
+      lock.add(id);
+      try {
+        await api.del("ledger", id);
+        if (R && R.ed && R.ed.id === id) R.ed = null;
+        toast(
+          `${userOf(p.who).name}: isplata je obrisana`,
+          quiet
+            ? null
+            : () =>
+                api
+                  .set("ledger", id, data)
+                  .then(changed)
+                  .catch((e) => toast(errMsg(e))),
+        );
       } catch (e) {
         toast(errMsg(e));
+      } finally {
+        lock.delete(id);
+        changed();
       }
-      changed();
-    }
-    async function reopen(id) {
-      const d = docOf(id);
-      if (!can() || !d || partsOf(d).some((p) => p.pay)) return;
-      await dropExps(id, 0);
-      await api.upd("ledger", id, {
-        split: { ...d.split, status: "open" },
-        ...stamp(),
-      });
     }
 
     /* ---------------- fakture ↔ knjiga ---------------- */
@@ -307,9 +410,9 @@
     /* pre vraćanja na neplaćenu: isplaćen novac se prvo poništava ovde */
     function whyNotUnpaid(fid) {
       const d = linked(fid),
-        got = d ? partsOf(d).filter((p) => p.pay) : [];
+        got = d ? partsOf(d).filter((p) => p.pays.length) : [];
       return got.length
-        ? `Od ove uplate je već isplaćeno: ${got.map((p) => userOf(p.w).name).join(", ")}. Prvo poništi isplate u Skeylo Finance.`
+        ? `Od ove uplate je već isplaćeno: ${got.map((p) => userOf(p.w).name).join(", ")}. Prvo obriši te isplate u raspodeli uplate.`
         : "";
     }
     async function unpaid(fid) {
@@ -324,7 +427,7 @@
     function panelHTML(anim) {
       const L = waiting();
       if (!L.length) return "";
-      return `<section class="rs-box" style="${anim}"><div class="rs-bh"><b>Raspodela uplata</b><span>${can() ? "Kome koliko ide i ko je isplaćen" : "Vodi Mihajlo"}</span></div>${L.map(
+      return `<section class="rs-box" style="${anim}"><div class="rs-bh"><b>Raspodela uplata</b><span>${can() ? "Koliko je kome isplaćeno i koliko je ostalo" : "Vodi Mihajlo"}</span></div>${L.map(
         (d) => {
           const open = d.split.status !== "done",
             c = X.clientOf(d.clientId);
@@ -334,7 +437,7 @@
                 ? `<button type="button" class="pill solid rs-go" data-rs-open="${esc(d.id)}">Rasporedi uplatu</button>`
                 : '<p class="rs-wait">Čeka da Mihajlo rasporedi uplatu.</p>'
               : `<div class="rs-pp">${partsOf(d)
-                  .map((p) => personHTML(d, p))
+                  .map((p) => rowHTML(d, p))
                   .join("")}</div>`
           }</div>`;
         },
@@ -344,37 +447,92 @@
       d.forYear && d.forMonth
         ? "za " + MONTHS[d.forMonth - 1].toLowerCase()
         : "";
-    function personHTML(d, p) {
-      const u = userOf(p.w),
-        k = `data-rs-id="${esc(d.id)}" data-rs-w="${p.w}"`;
-      return `<div class="rs-p${p.pay ? " ok" : ""}" style="--m:${colOf(p.w)}"><img src="${esc(IMG[p.w])}" alt=""><span class="rs-pn"><b>${esc(u.name)}</b><small>${rsd(Math.round(p.amount * 100))} RSD</small></span>${
-        p.pay
-          ? `<span class="rs-ok">${I.check}Isplaćeno ${esc(dayLbl(p.pay.date).toLowerCase())}</span>${can() ? `<button type="button" class="rs-un" data-rs-unpay ${k} aria-label="Poništi isplatu: ${esc(u.name)}" title="Poništi isplatu">${I.x}</button>` : ""}`
+    const okHTML = `<span class="rs-ok">${I.check}Isplaćeno</span>`;
+    /* red na ekranu Finance: samo stanje; upis isplate je u prozoru */
+    function rowHTML(d, p) {
+      const u = userOf(p.w);
+      return `<div class="rs-p${p.left <= 0 ? " ok" : ""}" style="--m:${colOf(p.w)}"><img src="${esc(IMG[p.w])}" alt=""><span class="rs-pn"><b>${esc(u.name)}</b><small>${
+        p.left <= 0
+          ? `${rsd(p.paid)} RSD`
+          : p.paid
+            ? `Ostalo ${rsd(p.left)} od ${rsd(p.assigned)}`
+            : `${rsd(p.assigned)} RSD`
+      }</small></span>${
+        p.left <= 0
+          ? okHTML
           : can()
-            ? `<button type="button" class="pill rs-pay" data-rs-pay ${k}>Isplatio</button>`
-            : '<span class="rs-no">Nije isplaćeno</span>'
+            ? `<button type="button" class="pill rs-pay" data-rs-open="${esc(d.id)}" data-rs-w="${p.w}">Isplati</button>`
+            : p.paid
+              ? ""
+              : '<span class="rs-no">Nije isplaćeno</span>'
       }</div>`;
     }
-    function onClick(e) {
-      const p = e.target.closest("[data-rs-pay],[data-rs-unpay]");
-      if (p) {
-        p.disabled = true;
-        (p.hasAttribute("data-rs-pay") ? pay : unpay)(
-          p.dataset.rsId,
-          p.dataset.rsW,
-        );
-        return true;
+    /* tri polja isplate: ista za novu (data-pf="a:nina"…) i za izmenu (data-pf="ea"…) */
+    const fields = (o, w) => {
+      const f = (x) => (w ? `${x}:${w}` : "e" + x);
+      return `<label class="rs-fa"><span>Iznos</span><input data-pf="${f("a")}" inputmode="decimal" autocomplete="off" placeholder="0" value="${esc(o.a)}"></label><label class="rs-fd"><span>Datum</span><input type="date" data-pf="${f("d")}" value="${esc(o.d)}"></label><label class="rs-fn"><span>Napomena</span><input data-pf="${f("n")}" maxlength="120" autocomplete="off" placeholder="nije obavezno" value="${esc(o.n)}"></label>`;
+    };
+    function payHTML(p, x) {
+      const o = R.ed;
+      if (o && o.id === x.id && can())
+        return `<li class="ed"><div class="rs-pf">${fields(o)}</div><p class="serr" role="alert">${esc(o.err)}</p><div class="row2"><button type="button" class="pill" data-pe-x>Odustani</button><button type="button" class="pill rs-pay" data-pe-ok${lock.has(x.id) ? " disabled" : ""}>${o.sure ? "Ipak sačuvaj" : "Sačuvaj"}</button></div></li>`;
+      const amt =
+        x.cur === "EUR"
+          ? "€" + X.nf2.format(x.amount)
+          : rsd(Math.round(x.amount * 100));
+      return `<li><span class="rs-ld">${esc(dayLbl(x.date))}</span><span class="rs-ln">${esc(x.note || "")}</span><b>${amt}</b>${
+        can()
+          ? `<button type="button" class="rs-un ed" data-pe="${esc(x.id)}" aria-label="Izmeni isplatu ${amt}" title="Izmeni">${I.pen}</button><button type="button" class="rs-un" data-pe-del="${esc(x.id)}" aria-label="Obriši isplatu ${amt}" title="Obriši">${I.x}</button>`
+          : ""
+      }</li>`;
+    }
+    function personHTML(p) {
+      const u = userOf(p.w),
+        full = p.left <= 0,
+        cell = (t, v, c = "") =>
+          `<span${c}><small>${t}</small><b>${rsd(v)}</b></span>`;
+      let form = "";
+      if (!full && can()) {
+        const o = pfOf(p.w);
+        form = `<div class="rs-pf">${fields(o, p.w)}<button type="button" class="pill rs-pay" data-pf-go="${p.w}"${lock.has("pay:" + p.w) ? " disabled" : ""}>${o.sure ? "Ipak isplati" : "Isplati"}</button></div><div class="rs-pa"><button type="button" class="rs-all" data-pf-all="${p.w}">Sve preostalo</button><p class="serr" role="alert">${esc(o.err)}</p></div>`;
       }
+      return `<section class="rs-w${full ? " ok" : ""}" data-w="${p.w}" style="--m:${colOf(p.w)}" aria-label="${esc(u.name)}"><div class="rs-wh"><img src="${esc(IMG[p.w])}" alt=""><b>${esc(u.name)}</b>${full ? okHTML : ""}</div><div class="rs-wn">${cell("Dodeljeno", p.assigned)}${cell("Isplaćeno", p.paid)}${p.left < 0 ? cell("Više od dodeljenog", -p.left, ' class="over"') : cell("Preostalo", p.left, ' class="left"')}</div>${p.pays.length ? `<ul class="rs-pl">${p.pays.map((x) => payHTML(p, x)).join("")}</ul>` : ""}${form}</section>`;
+    }
+    function onClick(e) {
       const o = e.target.closest("[data-rs-open]");
       if (o) {
-        open(o.dataset.rsOpen);
+        open(o.dataset.rsOpen, null, o.dataset.rsW);
         return true;
       }
       return false;
     }
     function changed() {
       X.render();
-      if (R && docOf(R.id) && docOf(R.id).split.status === "done") paint();
+      sync(true);
+    }
+    /* podaci su se promenili (i sa drugog uređaja): crta se samo ako se raspodela promenila */
+    const sigOf = (d) =>
+      JSON.stringify([
+        d.split,
+        (S.ledger || []).filter((x) => x.splitId === d.id && x.kind === "pay"),
+      ]);
+    function sync(force) {
+      const d = R && docOf(R.id);
+      if (!d || !d.split || d.split.status !== "done" || R.busy || R.edit)
+        return;
+      if (R.ed && !docOf(R.ed.id)) R.ed = null;
+      if (force || sigOf(d) !== R.sig) paint();
+    }
+    function refocus(k, err) {
+      const i = R && $(`[data-pf="${k}"]`, R.el);
+      if (!i) return;
+      i.focus({ preventScroll: true });
+      /* upozorenje ne sme da ostane ispod ivice prozora */
+      if (err)
+        $(
+          ":scope > .serr, :scope > .rs-pa .serr",
+          i.closest(".rs-pf").parentElement,
+        ).scrollIntoView({ block: "center" });
     }
 
     /* ---------------- prozor: troškovi → Nina → ekipa → isplate ---------------- */
@@ -445,7 +603,7 @@
       return null;
     }
     const STEPS = ["Troškovi", "Nina", "Ekipa"];
-    function open(id, doc) {
+    function open(id, doc, w) {
       const d = docOf(id) || doc;
       if (!d || !d.split) return;
       close(true);
@@ -453,7 +611,16 @@
       el.className = "scrim rs-scrim";
       el.innerHTML = `<form class="sheet rs-sheet" role="dialog" aria-modal="true" aria-label="Raspodela uplate" novalidate></form>`;
       document.body.appendChild(el);
-      R = { id: d.id, el, step: 0, doc: d, back: document.activeElement };
+      R = {
+        id: d.id,
+        el,
+        step: 0,
+        doc: d,
+        back: document.activeElement,
+        pf: {},
+        ed: null,
+        edit: false,
+      };
       const f = el.firstChild;
       f.addEventListener("submit", (e) => {
         e.preventDefault();
@@ -463,6 +630,13 @@
       f.addEventListener("input", input);
       f.addEventListener("change", change);
       f.addEventListener("keydown", (e) => {
+        const k = e.key === "Enter" && e.target.dataset.pf;
+        if (k) {
+          e.preventDefault();
+          if (k.includes(":")) pay(k.slice(2));
+          else savePay();
+          return;
+        }
         /* Enter u troškovima je nov red; ⌘/Ctrl + Enter ide dalje */
         if (
           e.key === "Enter" &&
@@ -479,6 +653,11 @@
       paint();
       requestAnimationFrame(() => el.classList.add("open"));
       focus();
+      const row = w && $(`[data-w="${w}"]`, el);
+      if (row) {
+        row.scrollIntoView({ block: "center" });
+        if (fine) refocus("a:" + w);
+      }
     }
     function close(now) {
       if (!R) return;
@@ -520,17 +699,28 @@
       const d = cur();
       if (!d || !d.split) return close();
       const f = R.el.firstChild,
-        done = d.split.status === "done";
+        done = d.split.status === "done" && !(R.edit && can());
       f.classList.toggle("done", done);
+      R.sig = sigOf(d);
       if (done || !can()) {
         const ps = partsOf(d),
-          any = ps.some((p) => p.pay),
-          ex = d.split.exps || [];
+          ex = d.split.exps || [],
+          at = document.activeElement,
+          key = f.contains(at) && at.dataset.pf,
+          pos = key && at.type !== "date" ? at.selectionStart : null,
+          top = f.scrollTop;
         f.innerHTML = `${headHTML(d)}${
           done
-            ? `<div class="rs-pp">${ps.map((p) => personHTML(d, p)).join("")}</div>${ex.length ? `<ul class="rs-ex">${ex.map((e) => `<li><span>${esc(e.note)}</span><b>${rsd(Math.round(e.amount * 100))} RSD</b></li>`).join("")}</ul>` : '<p class="rs-note">Bez troškova.</p>'}`
+            ? `<div class="rs-ws">${ps.map(personHTML).join("")}</div>${ex.length ? `<ul class="rs-ex">${ex.map((e) => `<li><span>${esc(e.note)}</span><b>${rsd(Math.round(e.amount * 100))} RSD</b></li>`).join("")}</ul>` : '<p class="rs-note">Bez troškova.</p>'}`
             : '<p class="rs-note">Čeka da Mihajlo rasporedi uplatu.</p>'
-        }<div class="row2">${done && can() ? `<button type="button" class="pill" data-rs-re${any ? " disabled" : ""}>Izmeni raspodelu</button>` : ""}<span class="sf-sp"></span><button type="button" class="pill solid" data-rs-x>Zatvori</button></div>${done && can() && any ? '<p class="rs-note">Raspodela se menja tek kad se ponište isplate.</p>' : ""}`;
+        }<div class="row2">${done && can() ? `<button type="button" class="pill" data-rs-re>Izmeni raspodelu</button>` : ""}<span class="sf-sp"></span><button type="button" class="pill solid" data-rs-x>Zatvori</button></div>`;
+        f.scrollTop = top;
+        if (key) {
+          refocus(key);
+          const i = document.activeElement;
+          if (pos != null && i.dataset.pf === key)
+            i.setSelectionRange(pos, pos);
+        }
         return;
       }
       const st = draftOf(d),
@@ -561,7 +751,7 @@
           ).join("")}</div>
           <button type="button" class="pill rs-eq" data-eq>${st.eq ? I.pen + "Izmeni" : "Vrati na jednako"}</button>`;
       f.innerHTML = `${headHTML(d)}${steps}<div class="rs-body">${q}</div><div class="rs-sum" data-sum></div><p class="serr" data-err role="alert"></p>
-        <div class="row2">${s ? '<button type="button" class="pill" data-back>Nazad</button>' : '<button type="button" class="pill" data-rs-x>Kasnije</button>'}<button type="submit" class="pill solid">${s === 2 ? "Završi evidenciju" : "Dalje"}</button></div>`;
+        <div class="row2">${s ? '<button type="button" class="pill" data-back>Nazad</button>' : `<button type="button" class="pill" ${R.edit ? "data-re-x>Odustani" : "data-rs-x>Kasnije"}</button>`}<button type="submit" class="pill solid">${s === 2 ? "Završi evidenciju" : "Dalje"}</button></div>`;
       live();
     }
     /* brojke uživo, bez ponovnog crtanja polja */
@@ -609,15 +799,38 @@
       return /^0+([.,]0+)?$/.test(t) ? 0 : parseAmount(t) || null;
     }
     function input(e) {
+      const k = e.target.dataset.pf;
+      if (k) {
+        const o = k.includes(":") ? pfOf(k.slice(2)) : R.ed,
+          x = k.includes(":") ? k[0] : k[1];
+        if (!o) return;
+        o[x] = e.target.value;
+        /* nov iznos poništava potvrdu */
+        if (x === "a" && o.sure) {
+          o.sure = false;
+          o.err = "";
+          paint();
+        }
+        return;
+      }
       const st = draftOf(cur()),
         n = e.target.name;
       if (n === "exp") st.exp = e.target.value;
       else if (n === "nina") st.nina.v = num(e.target.value);
       else if (/^t\d$/.test(n)) st.trio[+n[1]].v = num(e.target.value);
       else return;
+      unsure(st);
       live();
     }
+    /* izmena posle upozorenja traži novu potvrdu */
+    function unsure(st) {
+      if (!st.sure) return;
+      st.sure = false;
+      const b = $("[type=submit]", R.el);
+      if (b && R.step === 2) b.textContent = "Završi evidenciju";
+    }
     function change(e) {
+      if (e.target.dataset.pf) return;
       const st = draftOf(cur());
       if (e.target.name === "client") st.clientId = e.target.value;
       if (e.target.name === "prev") st.prev = e.target.checked;
@@ -628,21 +841,55 @@
       const d = cur();
       const re = e.target.closest("[data-rs-re]");
       if (re) {
-        re.disabled = true;
+        /* do „Završi evidenciju“ se ništa ne upisuje: raspodela i isplate ostaju kakve jesu */
         drafts.delete(d.id);
-        reopen(d.id)
-          .then(() => {
-            if (!R) return;
-            R.step = 0;
-            paint();
-            X.render();
-          })
-          .catch((x) => {
-            re.disabled = false;
-            toast(errMsg(x));
-          });
-        return;
+        R.edit = true;
+        R.ed = null;
+        R.step = 0;
+        paint();
+        return focus();
       }
+      if (e.target.closest("[data-re-x]")) {
+        drafts.delete(d.id);
+        R.edit = false;
+        R.step = 0;
+        return paint();
+      }
+      const go = e.target.closest("[data-pf-go]"),
+        all = e.target.closest("[data-pf-all]"),
+        pe = e.target.closest("[data-pe]"),
+        pd = e.target.closest("[data-pe-del]");
+      if (go) return pay(go.dataset.pfGo);
+      if (all) {
+        const w = all.dataset.pfAll,
+          o = pfOf(w),
+          p = partsOf(d).find((x) => x.w === w);
+        o.a = X.nf2.format(p.left / 100);
+        o.sure = false;
+        o.err = "";
+        return paint();
+      }
+      if (pe) {
+        const x = docOf(pe.dataset.pe);
+        if (!x) return;
+        R.ed = {
+          id: x.id,
+          a: X.nf2.format(x.amount),
+          d: x.date,
+          n: x.note || "",
+          err: "",
+          sure: false,
+        };
+        paint();
+        return refocus("ea");
+      }
+      if (pd) return delPay(pd.dataset.peDel);
+      if (e.target.closest("[data-pe-ok]")) return savePay();
+      if (e.target.closest("[data-pe-x]")) {
+        R.ed = null;
+        return paint();
+      }
+      if (d.split.status === "done" && !R.edit) return;
       const b = e.target.closest("[data-back]"),
         sp = e.target.closest("[data-step]");
       if (b || sp) {
@@ -681,7 +928,8 @@
     }
     async function next() {
       const d = cur();
-      if (!R || R.busy || !can() || !d || d.split.status === "done") return;
+      if (!R || R.busy || !can() || !d) return;
+      if (d.split.status === "done" && !R.edit) return;
       const st = draftOf(d),
         r = calc(d, st),
         p =
@@ -703,11 +951,28 @@
       }
       const btn = $("[type=submit]", R.el),
         run = R;
+      /* manje od već isplaćenog: upozori, pa pusti tek na drugi klik */
+      const given = { nina: r.nina };
+      TRIO.forEach((w, i) => (given[w] = r.trio[i]));
+      const less = partsOf(d).filter((x) => x.paid > given[x.w]);
+      if (less.length && !st.sure) {
+        st.sure = true;
+        btn.textContent = "Ipak završi";
+        $("[data-err]", R.el).textContent =
+          less
+            .map(
+              (x) =>
+                `${userOf(x.w).name} ima već isplaćeno ${rsd(x.paid)} RSD, a nov iznos je ${rsd(given[x.w])} RSD.`,
+            )
+            .join(" ") + " Isplate ostaju upisane. Potvrdi ako je tako.";
+        shake(R.el.firstChild);
+        return;
+      }
       run.busy = btn.disabled = true;
       try {
         await complete(d, st, r);
         drafts.delete(d.id);
-        run.busy = false;
+        run.busy = run.edit = false;
         if (R === run) paint();
         X.render();
         toast("Uplata je raspoređena");
@@ -727,13 +992,18 @@
       whyNotUnpaid,
       panelHTML,
       onClick,
-      sync: () =>
-        R &&
-        docOf(R.id) &&
-        docOf(R.id).split &&
-        docOf(R.id).split.status === "done" &&
-        !R.busy &&
-        paint(),
+      sync: () => sync(),
+      /* finance.js: isplata iz raspodele se menja i tamo; upozorenje kad pređe preostalo */
+      over(id, w, amount, cur) {
+        const p = docOf(id),
+          d = p && docOf(p.splitId);
+        if (!d) return "";
+        const rest = paysOf(d.id, w).filter((x) => x.id !== id),
+          st = state((d.split || {})[w], [...rest, { amount, cur }], RATE);
+        return st.left < 0
+          ? `${userOf(w).name} ima ${rsd(-st.left)} RSD više od dodeljenog. Sačuvaj još jednom ako je tako.`
+          : "";
+      },
     };
   };
 })();

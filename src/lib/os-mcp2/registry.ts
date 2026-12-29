@@ -2257,6 +2257,9 @@ const ymOf = (d: Data) =>
 const inSplit = (d: Data) => !!(d.split || d.splitId);
 const SPLIT_MSG =
   "This entry belongs to an invoice split; change it in Skeylo Finance in the OS.";
+/* pojedinačna isplata iz raspodele: OS isplaćeno i preostalo računa iz ovih stavki, pa smeju
+   da se menjaju i brišu; uplata i troškovi raspodele ne */
+const splitPay = (d: Data) => d.kind === "pay" && !!d.splitId && !d.split;
 
 const E_FINANCE: Entity = {
   name: "finance",
@@ -2265,7 +2268,7 @@ const E_FINANCE: Entity = {
   scope: "client",
   list: ["id", "month", "kind", "amount", "cur", "note"],
   ops: "cud",
-  desc: "Skeylo Finance entry: in = client payment, pay = payout to the team, exp = expense; a paid invoice adds its own entry and its split is done in the OS",
+  desc: "Skeylo Finance entry: in = client payment, pay = payout to the team, exp = expense; a paid invoice adds its own entry and its split is done in the OS. A payout made from a split (pay with invoice) can be updated (amount, cur, date, month, who, note) or deleted here; the OS recounts what is left for that person",
   cv: "never",
   sort: (a, b) =>
     (ymOf(b.d) + str(b.d.date)).localeCompare(ymOf(a.d) + str(a.d.date)),
@@ -2355,18 +2358,33 @@ const E_FINANCE: Entity = {
   },
   // zbir raspodele mora da ostane jednak uplati, a to proverava samo OS (raspodela.js)
   async update(x, w, cur) {
-    if (inSplit(cur.d)) bad(SPLIT_MSG);
+    const p: Data = { ...w.data };
+    if (splitPay(cur.d)) {
+      for (const k of ["kind", "clientId", "monthId"])
+        if (k in p && str(p[k]) !== str(cur.d[k]))
+          bad(
+            "kind, client and period of a split payout come from its invoice; change amount, cur, date, month, who or note.",
+          );
+      if ("amount" in p && !(num(p.amount) > 0)) bad("amount: more than 0.");
+      if ("who" in p && !str(p.who)) bad("who: a split payout needs a person.");
+      // kao u OS-u: mesec zarade prati datum
+      if (p.date && p.date !== cur.d.date && !p.year)
+        Object.assign(p, {
+          year: +str(p.date).slice(0, 4),
+          month: +str(p.date).slice(5, 7),
+        });
+    } else if (inSplit(cur.d)) bad(SPLIT_MSG);
     return [
       {
         op: "patch",
         col: OS_COLS.ledger,
         id: cur.id,
-        data: { ...w.data, ...stampOf(x) },
+        data: { ...p, ...stampOf(x) },
       },
     ];
   },
   async remove(_x, cur) {
-    if (inSplit(cur.d)) bad(SPLIT_MSG);
+    if (inSplit(cur.d) && !splitPay(cur.d)) bad(SPLIT_MSG);
     return [{ op: "delete", col: OS_COLS.ledger, id: cur.id }];
   },
 };

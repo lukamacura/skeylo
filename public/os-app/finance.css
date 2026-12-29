@@ -1173,17 +1173,6 @@ label.sfc:active {
   height: 16px;
   flex: none;
 }
-@media (max-width: 480px) {
-  .rs-ok {
-    font-size: 0;
-    gap: 0;
-  }
-  .rs-ok::after {
-    content: "Isplaćeno";
-    font-size: 14px;
-    margin-left: 5px;
-  }
-}
 .rs-p.ok {
   border-color: color-mix(in srgb, #4fbf7f 35%, var(--line));
 }
@@ -1209,11 +1198,190 @@ label.sfc:active {
   width: 16px;
   height: 16px;
 }
+/* prozor: jedna osoba = stanje, spisak isplata i polja za novu */
+.rs-ws {
+  display: grid;
+  gap: 12px;
+}
+.rs-w {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 20px;
+  background: var(--ink);
+  border: 1px solid var(--line);
+}
+.rs-w.ok {
+  border-color: color-mix(in srgb, #4fbf7f 35%, var(--line));
+}
+.rs-wh {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 18px;
+}
+.rs-wh img {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: color-mix(in srgb, var(--m) 30%, var(--ink));
+  box-shadow: 0 0 0 2px var(--m);
+}
+.rs-wh .rs-ok {
+  margin-left: auto;
+}
+.rs-wn {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.rs-wn span {
+  display: grid;
+  gap: 2px;
+}
+.rs-wn small,
+.rs-pf label > span {
+  color: var(--muted);
+  font-size: 14px;
+}
+.rs-wn b {
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.rs-wn .left b {
+  color: var(--gold);
+}
+.rs-w.ok .left b {
+  color: #7fe0a6;
+}
+.rs-wn .over b,
+.rs-wn .over small {
+  color: var(--bad);
+}
+.rs-pl {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+.rs-pl li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 46px;
+  border-bottom: 1px solid var(--line);
+  font-size: 16px;
+}
+.rs-pl li.ed {
+  display: grid;
+  gap: 10px;
+  padding: 12px 0;
+}
+.rs-ld {
+  flex: none;
+  min-width: 62px;
+  color: var(--muted);
+}
+.rs-ln {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.rs-pl b {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.rs-pl .rs-un {
+  margin-right: 0;
+}
+.rs-pl .rs-un + .rs-un {
+  margin-left: -10px;
+}
+.rs-un.ed:hover {
+  color: var(--cream);
+}
+.rs-pf {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 150px minmax(0, 1.2fr) auto;
+  align-items: end;
+  gap: 8px;
+}
+.rs-pl .rs-pf {
+  grid-template-columns: minmax(0, 1fr) 150px minmax(0, 1.2fr);
+}
+.rs-pf label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+.sheet.rs-sheet .rs-pf input {
+  min-height: 0;
+  display: block;
+  margin: 0;
+  width: 100%;
+  min-width: 0;
+  height: 46px;
+  padding: 0 12px;
+  border-radius: 13px;
+  background: var(--surface);
+  font-size: 16px;
+  color-scheme: dark;
+}
+/* Safari: datum po sredini i kad je polje niže */
+.sheet.rs-sheet .rs-pf input[type="date"] {
+  padding-block: 0;
+  line-height: 44px;
+}
+.rs-pf .rs-pay {
+  height: 46px;
+  justify-content: center;
+}
+.rs-pa {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: -6px 0 -8px;
+}
+.rs-all {
+  flex: none;
+  min-height: 44px;
+  color: var(--orange);
+  font-size: 15px;
+  font-weight: 600;
+}
+.rs-all:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+@media (max-width: 600px) {
+  .rs-pf,
+  .rs-pl .rs-pf {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .rs-pf .rs-fn {
+    grid-column: 1/-1;
+  }
+  .rs-pf .rs-pay {
+    grid-column: 1/-1;
+  }
+  .rs-pa {
+    flex-wrap: wrap;
+    gap: 0 12px;
+  }
+  .rs-wn b {
+    font-size: 17px;
+  }
+}
 .rs-sheet {
   width: min(600px, 100%);
   max-height: calc(100dvh - 32px);
   overflow: auto;
   gap: 18px;
+}
+.rs-sheet.done {
+  width: min(720px, 100%);
 }
 .rs-h {
   display: flex;

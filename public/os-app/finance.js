@@ -1496,7 +1496,11 @@ window.SKFinance = function (X) {
       const row = rows().find((x) => x.id === r.dataset.sfe);
       if (!row) return;
       if (row.src === "fin") nav("f-" + row.monthId);
-      else if (row.split && (S.ledger || []).some((d) => d.id === row.split))
+      else if (
+        row.split &&
+        !(row.kind === "pay" && RS.can()) &&
+        (S.ledger || []).some((d) => d.id === row.split)
+      )
         RS.open(row.split);
       else edit(row);
     }
@@ -1599,7 +1603,12 @@ window.SKFinance = function (X) {
       who: r.who,
       cur: r.cur,
       mk: r.shift ? r.key : null,
+      sure: false,
     };
+    /* isplata iz raspodele: vrsta i klijent dolaze od uplate */
+    const lk = !!r.split;
+    $("#sfEdK").hidden = lk;
+    $("#sfEdC").disabled = lk;
     $("#sfEdA").value = nf2.format(r.amount);
     $("#sfEdD").value = r.date || today();
     monOpts();
@@ -1670,14 +1679,19 @@ window.SKFinance = function (X) {
     if (!amount) return err("Upiši iznos.");
     if (!isoOk(date)) return err("Izaberi datum.");
     if (E.kind === "pay" && !E.who) return err("Izaberi ko je dobio novac.");
+    const over = r.split && RS.over(r.id, E.who, amount, E.cur);
+    if (over && E.sure !== amount + E.who + E.cur) {
+      E.sure = amount + E.who + E.cur;
+      return err(over);
+    }
     const k = mkv ? +mkv : keyOf(date);
     const old = r.src === "lg" && (S.ledger || []).find((d) => d.id === r.id);
     /* projekat (ciklus) ostaje ako se klijent nije menjao; mesec se računa iz datuma */
     const keepIt =
       old &&
       old.monthId &&
-      old.clientId === clientId &&
-      (itemOf(old.monthId) || {}).type !== "month";
+      (r.split || old.clientId === clientId) &&
+      (r.split || (itemOf(old.monthId) || {}).type !== "month");
     const patch = {
       kind: E.kind,
       who: E.kind === "in" ? null : E.who || null,
@@ -1686,7 +1700,7 @@ window.SKFinance = function (X) {
       date,
       year: kY(k),
       month: kM(k),
-      clientId,
+      clientId: old && r.split ? old.clientId || null : clientId,
       monthId: keepIt ? old.monthId : monthFor(clientId, k),
       note: $("#sfEdN").value.trim().slice(0, 120),
       updatedAt: Date.now(),

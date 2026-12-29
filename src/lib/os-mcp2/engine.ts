@@ -619,11 +619,11 @@ export async function resolveIds(
   const pool = E.load ? await loadEntity(x, E) : null;
   for (const a of want) {
     let hits: Doc[];
-    if (pool)
-      hits = pool.filter(
-        (d) => d.id === a || (a.length >= 4 && d.id.startsWith(a)),
-      );
-    else {
+    if (pool) {
+      hits = pool.filter((d) => d.id === a);
+      if (!hits.length && a.length >= 4)
+        hits = pool.filter((d) => d.id.startsWith(a));
+    } else {
       const cols = E.cols || [E.col];
       const found = await Promise.all(
         cols.map(async (c) => {
