@@ -376,7 +376,9 @@ window.SKOrg = function (X) {
   }
   const listHTML = (key) => {
     const { scope, date } = parseKey(key);
-    return listOf(scope, date).map(rowHTML).join("");
+    return listOf(scope, date)
+      .map((t) => rowHTML(t))
+      .join("");
   };
   const addHTML = (key) =>
     `<label class="og-add">${IC.plus}<input type="text" data-add="${esc(key)}" placeholder="Dodaj task" enterkeyhint="enter" autocomplete="off" maxlength="300"></label>`;
