@@ -5,6 +5,13 @@
     mihajlo: "/os-app/img/91d1720adc.jpg",
     nina: "/os-app/img/f8e39d5612.jpg",
   };
+  // Portret na dashboardu: isečen, bez pozadine (avatari svuda drugde ostaju IMG)
+  const HERO = {
+    filip: "/os-app/img/hero_filip.webp",
+    luka: "/os-app/img/hero_luka.webp",
+    mihajlo: "/os-app/img/hero_mihajlo.webp",
+    nina: "/os-app/img/hero_nina.webp",
+  };
   const ICON = "/os-app/img/e20eeaf7f1.png";
   /* tempo animacija (motion.js): adl = kašnjenje ulaska upisano u HTML (s), MT = tajmer koji čeka animaciju (ms) */
   const adl = window.OS_DL || ((s) => s),
@@ -1404,7 +1411,7 @@
     me = u;
     $$(".meImg").forEach((i) => (i.src = IMG[u.id]));
     $$(".meName").forEach((n) => (n.textContent = u.name));
-    $("#heroImg").src = IMG[u.id];
+    $("#heroImg").src = HERO[u.id] || IMG[u.id];
     $("#heroImg").alt = u.name;
     const sbg = $(".card.start .sbg img");
     sbg.dataset.def ||= sbg.getAttribute("src");
