@@ -60,6 +60,14 @@
         '<rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 21h8M12 18v3"/>',
       ),
       plus: SV('<path d="M12 5v14M5 12h14"/>', 2.4),
+      dots: SV(
+        '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
+        2.6,
+      ),
+      img: SV(
+        '<rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/>',
+      ),
+      trash: SV('<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>'),
     };
     const TOOLS = [
       { k: "content", n: "Content Manager", s: "Content" },
@@ -177,7 +185,8 @@
     }
 
     /* ---------------- brojke po alatu i periodu (sve iz memorije, jedan prolaz) ---------------- */
-    const scriptsOf = (pid) => S.scripts.filter((s) => s.monthId === pid);
+    const scriptsOf = (pid) =>
+      S.scripts.filter((s) => s.monthId === pid && s.status !== "canceled");
     function countLine(tool, it) {
       const pid = it.id;
       if (tool === "content") {
@@ -298,11 +307,14 @@
     /* javna adresa (#…) → unutrašnja ruta app.js; stare adrese se zamene novom */
     let ctx = null, // {cid, tool, pid, ym}
       pending = false; // ruta pročitana pre podataka: ponovi kad stignu
+    /* prvi ekran klijenta po osobi; ko nije naveden dobija Content Manager */
+    const HOME_TOOL = { filip: "general", luka: "general", mihajlo: "content" };
+    const homeTool = () => HOME_TOOL[(X.me() && X.me().id) || ""] || "content";
     function map(h) {
       if (!on()) return h;
       if (!S.ready) {
         const m0 = TOOL_RX.exec(h);
-        if (m0 || /^(m|mg|cm|r|f)-/.test(h)) pending = true;
+        if (m0 || /^(k|m|mg|cm|r|f)-/.test(h)) pending = true;
         return m0 ? "k-" + m0[1] : h;
       }
       const swap = (nh) => {
@@ -312,6 +324,13 @@
         return map(nh);
       };
       let m;
+      /* klijent nema svoju početnu stranu: odmah u alat te osobe, a ostali su u traci.
+         Iz Client Platforme se vraća u alat iz kog je otvorena. */
+      if (h.startsWith("k-") && clientOf(h.slice(2))) {
+        const cid = h.slice(2),
+          back = X.view().name === "cplat" && ctx && ctx.cid === cid;
+        return swap(toolPath(cid, back ? ctx.tool : homeTool()));
+      }
       if ((m = TOOL_RX.exec(h))) {
         const cid = m[1],
           tool = m[2],
@@ -462,8 +481,9 @@
       "pointerup",
       (e) => {
         if (!H || e.pointerId !== H.id) return;
+        const home = H.b.dataset.go === "";
         holdCancel();
-        tipOnce();
+        if (!home) tipOnce();
       },
       true,
     );
@@ -510,7 +530,7 @@
       (e) => {
         if (e.pointerType !== "mouse" || !on()) return;
         const b = e.target.closest(BACK);
-        if (!b || b.contains(e.relatedTarget)) return;
+        if (!b || b.dataset.go === "" || b.contains(e.relatedTarget)) return;
         clearTimeout(tipT);
         tipT = setTimeout(() => {
           if (!b.isConnected || b.offsetParent === null) return;
@@ -540,8 +560,11 @@
     function labelBacks() {
       document.querySelectorAll(BACK).forEach((b) => {
         if (b.closest("#dash")) return;
-        if (b.getAttribute("aria-label") !== "Nazad. Zadrži za Dashboard")
-          b.setAttribute("aria-label", "Nazad. Zadrži za Dashboard");
+        const l =
+          b.dataset.go === ""
+            ? "Nazad na Dashboard"
+            : "Nazad. Zadrži za Dashboard";
+        if (b.getAttribute("aria-label") !== l) b.setAttribute("aria-label", l);
       });
     }
 
@@ -568,7 +591,8 @@
     /* ---------------- 1. Start Grinding ---------------- */
     let sq = "",
       startFirst = true;
-    function startCard(c, i) {
+    /* „Decembar · 3 skripte u radu“ (Client Manager i paneli na dashboardu) */
+    function clientLine(c) {
       const cur = currentOf(c.id);
       let line = "";
       if (cur) {
@@ -583,6 +607,10 @@
           plural(live, "skripta", "skripte", "skripti") +
           " u radu";
       }
+      return line;
+    }
+    function startCard(c, i) {
+      const line = clientLine(c);
       return `<button class="nv2-cc" type="button" data-go="k-${esc(c.id)}" style="--c:${esc(colorOf(c))};--i:${i}">
         <span class="nv2-cc-glow" aria-hidden="true"></span>
         ${medal(c, "lg")}
@@ -703,102 +731,37 @@
         : `<div class="state">Ništa za „${esc(q)}“.</div>`;
     }
 
-    /* ---------------- 2. Stranica klijenta ---------------- */
-    let clientFirst = true,
-      clientId = null;
-    function renderClient(first) {
-      const kf = $("#kf");
-      kf.classList.add("nv2-kf");
+    /* ---------------- 2. Klijent bez perioda ----------------
+       Svaki klijent otvara alat iz HOME_TOOL (map). Ovde stiže samo učitavanje, obrisan klijent
+       i klijent koji još nema nijedan mesec ili projekat: ista traka, pa dugme za prvi. */
+    function renderClient() {
+      $("#kf").classList.add("nv2-kf");
       const body = $("#kfBody");
       const cid = X.view().id;
-      if (cid !== clientId) {
-        clientFirst = true;
-        clientId = cid;
-      }
-      if (first) clientFirst = true;
       if (!S.ready) {
-        setHtml(
-          body,
-          `<div class="nv2-khead nv2-sk"></div><div class="nv2-tools">${TOOLS.map(() => '<span class="nv2-tbtn nv2-sk"></span>').join("")}</div>`,
-        );
+        setHtml(body, '<div class="nv2-kload nv2-sk"></div>');
         return;
       }
       const c = clientOf(cid);
       if (!c) {
         setHtml(
           body,
-          '<div class="state"><b>Klijent ne postoji</b>Možda je obrisan.<button class="pill" data-go="projects">Nazad na projekte</button></div>',
+          '<div class="state"><b>Klijent ne postoji</b>Možda je obrisan.<button class="pill" data-go="">Nazad na Dashboard</button></div>',
         );
         return;
       }
-      X.applyTheme(c.id);
-      const anim = clientFirst && !reduce;
-      clientFirst = false;
-      const cur = currentOf(c.id),
+      /* prvi mesec je upravo stigao: otvori alat */
+      if (currentOf(cid)) {
+        X.route();
+        return;
+      }
+      X.applyTheme(cid);
+      const tool = ctx && ctx.cid === cid ? ctx.tool : "content",
         intl = internal(c);
-      const pill = cur
-        ? `<span class="nv2-pill cur">${esc(periodLabel(cur))}${intl ? "" : " · tekući"}</span>`
-        : "";
-      const head = `<div class="nv2-khead" style="--c:${esc(colorOf(c))}">
-        <button class="nv2-back" type="button" data-go="projects">${IC.back}<span>Klijenti</span></button>
-        ${medal(c, "md")}
-        <div class="nv2-kt"><h1>${esc(c.name)}</h1>${pill}</div>
-      </div>`;
-      const tool = (t, i) => {
-        const L = cur
-          ? countLine(t.k, cur)
-          : t.k === "general"
-            ? countLine("general", { id: "", clientId: c.id, type: "x" })
-            : { text: intl ? "Još nema projekata" : "Još nema meseci" };
-        let text = L.text;
-        if (t.k === "content" && cur) {
-          const k = X.creativesOf(cur.id).length,
-            s = scriptsOf(cur.id).length;
-          text =
-            s +
-            " " +
-            plural(s, "skripta", "skripte", "skripti") +
-            " · " +
-            k +
-            " " +
-            plural(k, "kreativa", "kreative", "kreativa");
-        }
-        if (t.k === "general") {
-          const ym = curGenYm(c.id),
-            n = genCount(c.id, { ym });
-          text = n
-            ? n +
-              " " +
-              plural(n, "strana", "strane", "strana") +
-              " u " +
-              monthLoc(ym)
-            : "Nema strana u " + monthLoc(ym);
-        }
-        return `<button class="nv2-tbtn" type="button" data-go="${esc(toolPath(c.id, t.k, null))}" style="--i:${i}">
-          <span class="nv2-ti">${IC[t.k]}</span>
-          <span class="nv2-tn">${esc(t.n)}</span>
-          <span class="nv2-tc">${esc(text)}</span>
-        </button>`;
-      };
-      const small = `<div class="nv2-small">${
-        intl
-          ? ""
-          : `<button class="pill" type="button" data-go="cp-${esc(c.id)}">${IC.plat}Client Platform</button>`
-      }<button class="pill" type="button" data-kfadd>${IC.plus}${intl ? "Novi projekat" : "Novi mesec"}</button></div>`;
-      const foot = intl
-        ? ""
-        : `<div class="cfoot pf-foot"><button class="cdel clogo" data-clogo="${esc(c.id)}">${SV('<rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/>')}${X.logoOf(c) ? "Promeni logo" : "Dodaj logo"}</button><button class="cdel" data-cdel="${esc(c.id)}">${SV('<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>')}Obriši klijenta</button></div>`;
-      const html =
-        `<div class="nv2-kwrap${anim ? " enter" : ""}" style="--c:${esc(colorOf(c))}">` +
-        head +
-        `<div class="nv2-tools">${TOOLS.map(tool).join("")}</div>` +
-        small +
-        foot +
-        "</div>";
-      if (setHtml(body, html) && !anim)
-        body
-          .querySelectorAll(".enter")
-          .forEach((x) => x.classList.remove("enter"));
+      setHtml(
+        body,
+        `<div class="nv2-bar" style="--c:${esc(colorOf(c))}">${barHtml(c, tool, null, "")}</div><div class="state"><b>${intl ? "Još nema projekata" : "Još nema meseci"}</b>${newBtn(c, tool, "pill solid")}</div>`,
+      );
       labelBacks();
     }
     /* „u decembru“ */
@@ -884,7 +847,17 @@
           : ""
       }`;
     }
-    /* traka: nazad + logo + ime, pa prekidač alata (pamti period) */
+    const newBtn = (c, tool, cls) =>
+      internal(c)
+        ? `<button class="${cls}" type="button" data-nv-sheet="project" data-cid="${esc(c.id)}">${IC.plus}<span>Novi projekat</span></button>`
+        : `<button class="${cls}" type="button" data-nv-newm="${esc(c.id)}" data-tool="${esc(tool)}">${IC.plus}<span>Novi mesec</span></button>`;
+    /* desno u traci: Client Platform, novi mesec, a u „…“ logo i brisanje (na telefonu i novi mesec) */
+    function actsHtml(c, tool) {
+      if (internal(c))
+        return `<div class="nv2-acts">${newBtn(c, tool, "nv2-act")}</div>`;
+      return `<div class="nv2-acts"><button class="nv2-act" type="button" data-go="cp-${esc(c.id)}" title="Client Platform">${IC.plat}<span>Client Platform</span></button>${newBtn(c, tool, "nv2-act nv2-wide")}<details class="nv2-dd"><summary class="nv2-act" aria-label="Još opcija" title="Još opcija">${IC.dots}</summary><div class="nv2-ddm">${newBtn(c, tool, "nv2-narrow")}<button type="button" data-nv-sheet="logo" data-cid="${esc(c.id)}">${IC.img}<span>${X.logoOf(c) ? "Promeni logo" : "Dodaj logo"}</span></button><button class="del" type="button" data-nv-sheet="delclient" data-cid="${esc(c.id)}">${IC.trash}<span>Obriši klijenta</span></button></div></details></div>`;
+    }
+    /* traka: nazad + logo + ime + radnje, pa prekidač alata (pamti period) */
     function barHtml(c, tool, it, up) {
       const seg = TOOLS.map((t) => {
         const on = t.k === tool || (t.k === "content" && tool === "creatives");
@@ -901,7 +874,7 @@
         } else go = toolHash(c.id, t.k, it);
         return `<button class="nv2-sg${on ? " on" : ""}" type="button" data-go="${esc(go)}"${on ? ' aria-current="page"' : ""}>${IC[t.k]}<span class="l">${esc(t.n)}</span><span class="s">${esc(t.s)}</span></button>`;
       }).join("");
-      return `<div class="nv2-row"><button class="nv2-back" type="button" data-go="${esc(up)}">${IC.back}</button>${medal(c, "sm")}<span class="nv2-cname">${esc(c.name)}</span></div><nav class="nv2-seg" aria-label="Alati">${seg}</nav>`;
+      return `<div class="nv2-row"><button class="nv2-back" type="button" data-go="${esc(up)}">${IC.back}</button>${medal(c, "sm")}<span class="nv2-cname">${esc(c.name)}</span>${actsHtml(c, tool)}</div><nav class="nv2-seg" aria-label="Alati">${seg}</nav>`;
     }
     function phHtml(c, tool, it, cur, A, nx) {
       if (internal(c)) {
@@ -993,7 +966,7 @@
       scr.classList.add("nv2-tool");
       scr.style.setProperty("--c", colorOf(c));
       const cur = currentOf(cid);
-      let up = "k-" + cid;
+      let up = ""; // Dashboard
       if (v.name === "fc" && v.fid) up = X.fcUp(v.id, v.fid);
       const bar = ensure(scr, "nv2-bar", "top");
       setHtml(bar, barHtml(c, tool, it, up));
@@ -1033,8 +1006,26 @@
         requestAnimationFrame(() => scrollTo(0, y));
       }
     }
+    /* „…“ se zatvara klikom sa strane, izborom ili Escape-om */
+    const ddClose = (keep) =>
+      document.querySelectorAll(".nv2-dd[open]").forEach((d) => {
+        if (d !== keep) d.open = false;
+      });
+    document.addEventListener("pointerdown", (e) =>
+      ddClose(e.target.closest(".nv2-dd")),
+    );
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") ddClose();
+    });
     document.addEventListener("click", (e) => {
       if (!on()) return;
+      if (e.target.closest(".nv2-ddm button")) ddClose();
+      const sh = e.target.closest("[data-nv-sheet]");
+      if (sh) {
+        const c = clientOf(sh.dataset.cid);
+        if (c) X.openSheet(sh.dataset.nvSheet, c);
+        return;
+      }
       const nm = e.target.closest("[data-nv-newm]");
       if (nm) {
         if (nm.disabled) return;
@@ -1048,6 +1039,7 @@
             for (let i = 0; i < 40 && !itemOf(id); i++)
               await new Promise((r) => setTimeout(r, 75));
             const it = itemOf(id);
+            nm.disabled = false;
             if (it) nav(toolPath(c.id, tool, it));
           },
         );
@@ -1125,6 +1117,7 @@
       map,
       after,
       renderStart,
+      clientLine,
       renderClient,
       ctx: () => ctx,
       keyOf,

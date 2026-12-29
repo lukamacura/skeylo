@@ -135,6 +135,19 @@
             store.get(c).delete(id);
       COLS.forEach(emit);
     }
+    /* otkazana skripta samo prestane da bude vidljiva (RLS), pa za nju realtime ne javi ništa:
+       kad se klijent vrati na stranicu, povuci sve iznova */
+    let at = 0,
+      tm = 0;
+    function again(gap) {
+      if (!cb || Date.now() - at < gap) return;
+      clearTimeout(tm);
+      tm = setTimeout(() => {
+        at = Date.now();
+        if (cb) loadAll().catch(() => {});
+      }, 300);
+    }
+    const onShow = () => document.hidden || again(15000);
     function onRow(r) {
       const m = r && store.get(r.col);
       if (!m || pending.get(k(r.col, r.id))) return;
@@ -142,6 +155,8 @@
       if (cur && cur.v >= r.v) return;
       m.set(r.id, { data: r.data || {}, v: r.v });
       emit(r.col);
+      // skripta koje nije bilo (nova ili vraćena iz otkazanih): sa njom idu i njeni komentari
+      if (!cur && r.col === "scripts") again(0);
     }
     function onDel(o) {
       const m = o && store.get(o.col);
@@ -181,6 +196,7 @@
       demo: false,
       subscribe(fn, err) {
         cb = fn;
+        document.addEventListener("visibilitychange", onShow);
         (async function first(wait) {
           try {
             await loadAll();
@@ -215,6 +231,7 @@
           });
         return () => {
           cb = null;
+          document.removeEventListener("visibilitychange", onShow);
           if (ch) sb.removeChannel(ch);
         };
       },

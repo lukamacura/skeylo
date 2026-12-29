@@ -57,6 +57,12 @@ export const OS_SCHEMA = {
     },
   ],
 
+  /* Otkazana skripta (scripts.status = "canceled"). Nije faza i nije kolona: stoji van
+     `statuses`, pa ne ulazi ni u jedan brojač faza. Uz status se čuvaju canceledFrom (faza),
+     canceledOrder (mesto u koloni), canceledBy i canceledAt; vraćanje ih prazni.
+     Klijent je ne vidi (docs/os/otkazane-skripte.sql). */
+  canceled: { id: "canceled", name: "Otkazano", color: "#c98a80" },
+
   /* format skripte (scripts.format) */
   formats: [
     { name: "Sales Video", color: "#d08a55" },

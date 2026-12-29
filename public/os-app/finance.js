@@ -11,8 +11,8 @@
      skip = plaćena faktura koju ne treba upisivati (sakriven predlog)
    Stari podaci se ne prepisuju i ne brišu: "finances" (podela meseca: paid + shares) i "expenses" se
    čitaju uživo kao redovi iste knjige, pa i starija verzija OS-a radi nad istim dokumentima.
-   Fakture (fakture.js) su opciona veza: plaćena faktura se nudi kao uplata jednim klikom, a bez
-   faktura knjiga radi isto.
+   Fakture (fakture.js) su isti segment (zajedničke kartice): plaćena faktura ili predračun se sam
+   upisuje kao uplata, a raspodelu te uplate (troškovi, Nina, ekipa, isplate) vodi raspodela.js.
    Unos je jedna rečenica („Nina 15.000 ILS juče montaža“); ispod polja se odmah vidi kako je
    pročitana, a svaki delić (vrsta, osoba, valuta, datum, klijent) se ispravlja klikom.
    Rute: #money (ceo tim), #money~{član} (samo taj član). */
@@ -224,6 +224,9 @@ window.SKFinance = function (X) {
         monthId: d.monthId || null,
         invoiceId: d.invoiceId || null,
         invoiceNo: d.invoiceNo || "",
+        /* uplata raspoređena „za prošli mesec“: projekat je taj mesec, a zarada mesec datuma */
+        proj: +d.forYear && +d.forMonth ? ymKey(+d.forYear, +d.forMonth) : null,
+        split: d.splitId || (d.split ? d.id : null),
         note: d.note || "",
         by: d.createdBy || null,
         at: d.createdAt || 0,
@@ -879,28 +882,47 @@ window.SKFinance = function (X) {
         !done.has(f.id),
     );
   }
-  async function recordInv(f, quiet) {
+  function invDoc(f, extra) {
     const date = isoOk(f.placena) ? f.placena : today(),
-      clientId = guessClient(f),
-      id = newId();
-    const data = docOf({
-      kind: "in",
-      who: null,
-      amount: f.iznos / 100,
-      cur: "RSD",
-      date,
-      clientId,
-      monthId: monthFor(clientId, keyOf(date)),
-      inv: f,
-      note: "",
-    });
-    markFresh(id);
-    await api.set("ledger", id, data);
-    if (!quiet)
-      toast(`Uplata po fakturi ${f.broj} je upisana`, () =>
-        api.del("ledger", id).catch((e) => toast(errMsg(e))),
-      );
-    return id;
+      clientId = guessClient(f);
+    return docOf(
+      {
+        kind: "in",
+        who: null,
+        amount: f.iznos / 100,
+        cur: "RSD",
+        date,
+        clientId,
+        monthId: monthFor(clientId, keyOf(date)),
+        inv: f,
+        note: "",
+      },
+      extra,
+    );
+  }
+  /* raspodela uplate (raspodela.js) */
+  const RS = window.SKRaspodela({
+    ...X,
+    I,
+    invDoc,
+    monthFor,
+    keyOf,
+    kY,
+    kM,
+    today,
+    dayLbl,
+    fmtR,
+    colOf,
+    userOf,
+    clientOf,
+    extClients,
+    render: () => render(),
+  });
+  /* plaćena faktura → uplata u knjizi; Mihajla odmah pita kome koliko ide */
+  async function recordInv(f) {
+    const d = await RS.paid(f);
+    if (d && d.split && d.split.status !== "done" && RS.can()) RS.open(d.id, d);
+    return d;
   }
   async function skipInv(f) {
     const id = newId(),
@@ -926,6 +948,7 @@ window.SKFinance = function (X) {
   function build() {
     built = true;
     body.innerHTML = `
+    ${X.FK && X.FK() && X.FK().tabs ? X.FK().tabs("pregled") : ""}
     <div class="mhead sf-head"><h1><span class="w"><span>Skeylo</span></span> <span class="w"><span class="grad">Finance</span></span></h1>
       <div class="mswitch"><button type="button" data-sfm="-1" aria-label="Prethodni mesec">${I.l}</button><span id="sfMon"></span><button type="button" data-sfm="1" aria-label="Sledeći mesec">${I.r}</button></div></div>
     <section class="sf-comp" id="sfComp">
@@ -936,6 +959,7 @@ window.SKFinance = function (X) {
       <div class="sf-chips" id="sfChips" aria-live="polite"></div>
       <p class="sf-hint" id="sfHint"></p>
     </section>
+    <div id="sfRs"></div>
     <section class="mhero sf-hero" id="sfHero"></section>
     <div class="sf-ppl" id="sfPpl"></div>
     <div id="sfFk"></div>
@@ -1269,10 +1293,12 @@ window.SKFinance = function (X) {
     const by = r.src === "lg" && r.by && userOf(r.by);
     const sub = [
       r.kind === "exp" ? "Trošak" : r.kind === "in" ? "Uplata" : "",
-      r.shift ? zaLbl(r.key) : "",
+      r.shift ? zaLbl(r.key) : r.proj != null ? zaLbl(r.proj) : "",
       r.kind !== "in" && c ? c.name : "",
       r.src === "fin" && it ? "podela · " + it.title : "",
-      r.invoiceNo ? "Faktura " + r.invoiceNo : "",
+      r.invoiceNo
+        ? (/^PR/.test(r.invoiceNo) ? "Predračun " : "Faktura ") + r.invoiceNo
+        : "",
       r.note,
     ].filter(Boolean);
     const sign = r.kind === "in" ? "+" : r.kind === "exp" ? "−" : "";
@@ -1351,6 +1377,9 @@ window.SKFinance = function (X) {
         }).join(""),
       anim,
     );
+    /* uplate koje čekaju raspodelu ili isplatu, bez obzira na mesec */
+    put($("#sfRs"), (a) => RS.panelHTML(dl(a, 0.06)), anim);
+    RS.sync();
     /* plaćene fakture ovog meseca koje još nisu u knjizi */
     const sug = who ? [] : invSuggest(k);
     put(
@@ -1438,6 +1467,7 @@ window.SKFinance = function (X) {
   }
 
   function onBody(e) {
+    if (RS.onClick(e)) return;
     const m = e.target.closest("[data-sfm]");
     if (m && !m.disabled) {
       V.key += +m.dataset.sfm;
@@ -1488,6 +1518,8 @@ window.SKFinance = function (X) {
       const row = rows().find((x) => x.id === r.dataset.sfe);
       if (!row) return;
       if (row.src === "fin") nav("f-" + row.monthId);
+      else if (row.split && (S.ledger || []).some((d) => d.id === row.split))
+        RS.open(row.split);
       else edit(row);
     }
   }
@@ -1847,23 +1879,25 @@ window.SKFinance = function (X) {
       if (o && o.key != null) V.next = o.key;
     },
     /* fakture.js: plaćena faktura → knjiga (upiše je ako nije, pa otvori njen mesec) */
+    /* fakture.js: faktura je označena kao plaćena / vraća se na neplaćenu */
+    paid: recordInv,
+    unpaid: (f) => RS.unpaid(f.id),
+    whyNotUnpaid: (f) => RS.whyNotUnpaid(f.id),
     invLabel: (f) =>
-      entryOfInv(f.id) && entryOfInv(f.id).kind !== "skip"
-        ? "Otvori u Skeylo Finance"
-        : "Upiši u Skeylo Finance",
+      RS.linked(f.id)
+        ? "Raspodela uplate"
+        : entryOfInv(f.id) && entryOfInv(f.id).kind !== "skip"
+          ? "Otvori u Skeylo Finance"
+          : "Upiši u Skeylo Finance",
     async fromInvoice(f) {
-      const ex = entryOfInv(f.id);
-      let id = ex && ex.kind !== "skip" ? ex.id : null;
-      if (ex && ex.kind === "skip") await api.del("ledger", ex.id);
-      if (!id) id = await recordInv(f, true);
-      const d = (S.ledger || []).find((x) => x.id === id);
-      V.next = d && isoOk(d.date) ? keyOfDoc(d) : thisKey();
-      V.flash = id;
+      const s = RS.linked(f.id);
+      if (s) return RS.open(s.id);
+      const d = await RS.paid(f);
+      if (!d) return;
+      if (d.split) return RS.open(d.id, d);
+      V.next = isoOk(d.date) ? keyOfDoc(d) : thisKey();
+      V.flash = d.id;
       nav("money");
-      if (!ex || ex.kind === "skip")
-        toast(`Uplata po fakturi ${f.broj} je upisana`, () =>
-          api.del("ledger", id).catch((e) => toast(errMsg(e))),
-        );
     },
   };
 };

@@ -362,38 +362,10 @@ html.nv2 #pm.nv2-start .phead {
   padding: 6px 4px;
 }
 
-/* ---------------- 2. Stranica klijenta ---------------- */
+/* ---------------- 2. Klijent bez perioda ---------------- */
 html.nv2 #kf.nv2-kf > header.top,
 html.nv2 #kf.nv2-kf > .phead {
   display: none;
-}
-.nv2-kwrap {
-  padding-top: max(14px, env(safe-area-inset-top, 0px));
-}
-.nv2-khead {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  gap: 16px;
-  padding-block: 10px 26px;
-}
-.nv2-khead .nv2-back {
-  grid-column: 1 / -1;
-  justify-self: start;
-}
-.nv2-kt {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-  min-width: 0;
-}
-.nv2-kt h1 {
-  font-family: var(--f-display);
-  font-weight: 800;
-  font-size: clamp(36px, 6vw, 40px);
-  line-height: 1;
-  letter-spacing: -0.035em;
 }
 .nv2-back {
   display: inline-flex;
@@ -422,115 +394,12 @@ html.nv2 #kf.nv2-kf > .phead {
   width: 20px;
   height: 20px;
 }
-.nv2-tools {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+.nv2-kf .nv2-bar + .state {
+  margin-top: 28px;
 }
-@media (min-width: 900px) {
-  .nv2-tools {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 16px;
-  }
-}
-.nv2-tbtn {
-  --c2: var(--c, var(--orange));
-  position: relative;
-  overflow: hidden;
-  isolation: isolate;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: flex-end;
-  gap: 6px;
-  min-height: 120px;
-  padding: 16px;
-  border-radius: 22px;
-  background:
-    radial-gradient(
-      90% 80% at 100% 0%,
-      color-mix(in srgb, var(--c2) 18%, transparent),
-      transparent 70%
-    ),
-    var(--surface);
-  border: 1px solid color-mix(in srgb, var(--c2) 18%, var(--line));
-  text-align: left;
-  color: var(--cream);
-  box-shadow: 0 16px 36px -26px rgba(0, 0, 0, 0.9);
-  transition:
-    border-color 0.2s,
-    transform 0.18s var(--ease),
-    box-shadow 0.2s;
-}
-.nv2-tbtn:hover,
-.nv2-tbtn:focus-visible {
-  border-color: color-mix(in srgb, var(--c2) 50%, transparent);
-  box-shadow: 0 20px 44px -24px color-mix(in srgb, var(--c2) 45%, transparent);
-}
-.nv2-tbtn:active {
-  transform: scale(0.98);
-}
-.nv2-ti {
-  margin-bottom: auto;
-  width: 38px;
-  height: 38px;
-  border-radius: 12px;
-  display: grid;
-  place-items: center;
-  color: var(--c2);
-  background: color-mix(in srgb, var(--c2) 14%, transparent);
-}
-.nv2-ti svg {
-  width: 21px;
-  height: 21px;
-}
-.nv2-tn {
-  font-family: var(--f-display);
-  font-weight: 700;
-  font-size: 19px;
-  letter-spacing: -0.02em;
-  line-height: 1.1;
-}
-.nv2-tc {
-  font-size: 14px;
-  color: var(--muted);
-  line-height: 1.3;
-}
-@media (min-width: 900px) {
-  .nv2-tbtn {
-    min-height: 168px;
-    padding: 20px;
-  }
-  .nv2-tn {
-    font-size: 22px;
-  }
-}
-.nv2-kwrap.enter .nv2-tbtn {
-  animation: nv2Up 0.22s var(--ease) backwards;
-  animation-delay: calc(var(--i) * 40ms);
-}
-.nv2-small {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  padding-top: 20px;
-}
-.nv2-small .pill {
-  min-height: 44px;
-  padding: 10px 16px;
-  font-size: 15px;
-  color: var(--muted);
-}
-.nv2-small .pill svg {
-  width: 18px;
-  height: 18px;
-}
-.nv2-khead.nv2-sk {
-  height: 140px;
-  margin-bottom: 20px;
-}
-.nv2-tools .nv2-sk {
-  min-height: 120px;
+.nv2-kload {
+  height: 118px;
+  margin-top: 14px;
 }
 
 /* ---------------- 3. Okvir alata ---------------- */
@@ -594,57 +463,175 @@ html.nv2 #general.nv2-tool > .phead {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* radnje klijenta: desno u traci */
+.nv2-acts {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  margin-left: auto;
+}
+.nv2-act {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 15px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    border-color 0.18s,
+    color 0.18s;
+}
+.nv2-act:hover,
+.nv2-dd[open] > .nv2-act {
+  color: var(--cream);
+  border-color: color-mix(in srgb, var(--orange) 50%, transparent);
+}
+.nv2-act:disabled {
+  opacity: 0.6;
+}
+.nv2-act svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+.nv2-dd {
+  position: relative;
+}
+.nv2-dd > summary {
+  padding: 0;
+  list-style: none;
+}
+.nv2-dd > summary::-webkit-details-marker {
+  display: none;
+}
+.nv2-ddm {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  min-width: 212px;
+  padding: 6px;
+  border-radius: 18px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  box-shadow: 0 24px 60px -18px rgba(0, 0, 0, 0.8);
+  animation: nv2Up 0.16s var(--ease);
+}
+.nv2-ddm button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 46px;
+  padding: 0 14px;
+  border-radius: 12px;
+  color: var(--cream);
+  font-size: 15px;
+  text-align: left;
+}
+.nv2-ddm button:hover {
+  background: color-mix(in srgb, var(--orange) 16%, transparent);
+}
+.nv2-ddm svg {
+  width: 18px;
+  height: 18px;
+  color: var(--muted);
+}
+.nv2-ddm .del,
+.nv2-ddm .del svg {
+  color: var(--bad);
+}
+.nv2-ddm .nv2-narrow {
+  display: none;
+}
+@media (max-width: 700px) {
+  .nv2-act {
+    padding: 0;
+  }
+  .nv2-act > span,
+  .nv2-acts > .nv2-wide {
+    display: none;
+  }
+  .nv2-ddm .nv2-narrow {
+    display: flex;
+  }
+}
+/* glavna navigacija između sekcija klijenta: krupna dugmad, svako sa svojom podlogom */
 .nv2-seg {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 4px;
-  margin-top: 8px;
-  padding: 4px;
-  border-radius: 16px;
-  background: var(--surface);
-  border: 1px solid var(--line);
+  gap: 8px;
+  margin-top: 10px;
 }
 .nv2-sg {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
-  min-height: 44px;
-  padding: 0 6px;
-  border-radius: 12px;
-  color: var(--muted);
-  font-size: 14px;
+  gap: 12px;
+  min-height: 68px;
+  padding: 0 8px;
+  border-radius: 20px;
+  border: 1px solid color-mix(in srgb, var(--cream) 16%, transparent);
+  background: color-mix(in srgb, var(--cream) 7%, var(--surface));
+  color: var(--cream);
+  font-size: 16px;
   font-weight: 600;
   white-space: nowrap;
+  cursor: pointer;
   transition:
     background 0.18s,
-    color 0.18s,
+    border-color 0.18s,
     transform 0.16s var(--ease);
 }
 .nv2-sg svg {
-  width: 18px;
-  height: 18px;
+  width: 24px;
+  height: 24px;
   flex: none;
 }
 .nv2-sg .l {
   display: none;
 }
-.nv2-sg:hover {
-  color: var(--cream);
+.nv2-sg:not(.on):hover {
+  background: color-mix(in srgb, var(--orange) 24%, var(--surface));
+  border-color: color-mix(in srgb, var(--orange) 70%, transparent);
 }
 .nv2-sg:active {
   transform: scale(0.98);
 }
+.nv2-sg:focus-visible {
+  outline: 2px solid var(--cream);
+  outline-offset: 2px;
+}
 .nv2-sg.on {
   background: var(--orange);
+  border-color: transparent;
   color: var(--on-accent);
+  font-weight: 700;
 }
-@media (max-width: 420px) {
+@media (max-width: 600px) {
+  .nv2-seg {
+    gap: 6px;
+  }
   .nv2-sg {
     flex-direction: column;
-    gap: 2px;
-    font-size: 11.5px;
-    min-height: 50px;
+    gap: 5px;
+    min-height: 66px;
+    padding: 0 2px;
+    border-radius: 16px;
+    font-size: 13px;
+  }
+}
+@media (max-width: 360px) {
+  .nv2-sg {
+    font-size: 12px;
   }
 }
 @media (min-width: 900px) {
@@ -655,7 +642,7 @@ html.nv2 #general.nv2-tool > .phead {
     display: none;
   }
   .nv2-sg {
-    font-size: 15px;
+    font-size: 19px;
   }
 }
 .nv2-ph {
@@ -1241,7 +1228,6 @@ html.nv2 #general.nv2-tool > .phead {
 
 @media (prefers-reduced-motion: reduce) {
   .nv2-cc,
-  .nv2-tbtn,
   .nv2-card,
   .nv2-medal {
     transition: none;

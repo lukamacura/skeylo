@@ -230,6 +230,7 @@ async function overview(x: Ctx): Promise<Data> {
         period: x.periodLabel(await x.periodById(r.m)),
       }) as Data;
       const s = r.s || "write";
+      if (s === OS_SCHEMA.canceled.id) continue;
       node[s] = num(node[s]) + 1;
     }
   }
@@ -240,7 +241,7 @@ async function overview(x: Ctx): Promise<Data> {
     sIds.length
       ? x.sb
           .from("docs")
-          .select("id,t:data->>title")
+          .select("id,t:data->>title,s:data->>status")
           .eq("col", OS_COLS.scripts)
           .in("id", sIds)
       : { data: [] },
@@ -257,7 +258,14 @@ async function overview(x: Ctx): Promise<Data> {
     ...((cs.data || []) as { id: string; t: string }[]),
   ])
     titles.set(r.id, r.t);
-  const open = [...cm, ...ccm].sort(
+  // komentari na otkazanim skriptama ne čekaju odgovor
+  const cx = new Set(
+    ((ss.data || []) as { id: string; s?: string }[])
+      .filter((r) => r.s === OS_SCHEMA.canceled.id)
+      .map((r) => r.id),
+  );
+  const live = cm.filter((c) => !cx.has(str(c.d.scriptId)));
+  const open = [...live, ...ccm].sort(
     (a, b) => num(b.d.createdAt) - num(a.d.createdAt),
   );
   const shoots = sch.sort((a, b) => str(a.d.date).localeCompare(str(b.d.date)));
@@ -326,7 +334,9 @@ function fieldLine(E: Entity, k: string): string {
   ].filter(Boolean);
   const vals = f.vals
     ? f.k === "status" && E.name === "script"
-      ? OS_SCHEMA.statuses.map((s) => `${s.id} (${s.name})`)
+      ? [...OS_SCHEMA.statuses, OS_SCHEMA.canceled].map(
+          (s) => `${s.id} (${s.name})`,
+        )
       : f.vals
     : null;
   return (
@@ -825,6 +835,9 @@ HOW WORK IS ORGANIZED
   "next_week"; os_create takes a whole week's plan in one call.
 - Script pipeline (status id, then name):
   ${pipe}.
+  Outside the pipeline: canceled ${OS_SCHEMA.canceled.name}. os_find leaves canceled
+  scripts out unless you filter by status. When you cancel a script that has
+  an upcoming shoot_item, don't touch the scene: ask the user first.
 - The client portal shows scripts (title, status, text), client comments,
   creatives and reports. Creative notes, tasks, pages and finance are
   internal.

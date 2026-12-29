@@ -329,8 +329,11 @@ export class Ctx {
       (x) => x.id === f || fold(x.name) === f || fold(x.client) === f,
     );
     if (s) return s.id;
+    const cx = OS_SCHEMA.canceled;
+    if ([cx.id, "cancelled", fold(cx.name), "otkazana"].includes(f))
+      return cx.id;
     return bad(
-      `Status '${str(arg)}' not found. Allowed: ${OS_SCHEMA.statuses.map((x) => `${x.id} (${x.name})`).join(", ")}.`,
+      `Status '${str(arg)}' not found. Allowed: ${[...OS_SCHEMA.statuses, cx].map((x) => `${x.id} (${x.name})`).join(", ")}.`,
     );
   }
   format(arg: unknown): string {

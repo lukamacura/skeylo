@@ -1526,7 +1526,9 @@ const RP = (function () {
     const h = clean(s.body);
     return plain(h) || /<img/i.test(h) ? h : "";
   };
-  const visibleScript = (s) => !!((s.title || "").trim() || plain(s.body));
+  /* otkazane skripte baza klijentu i ne šalje; ovo je za već otvorenu stranicu */
+  const visibleScript = (s) =>
+    s.status !== "canceled" && !!((s.title || "").trim() || plain(s.body));
 
   /* ---------- izvori podataka ---------- */
   function demoSchedules(cid) {

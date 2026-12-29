@@ -81,8 +81,7 @@
 <div id="dash" class="screen wrap" hidden>
   <header class="top">
     <button class="home" data-go="" aria-label="Dashboard"><img src="/os-app/img/d5fd595e8e.png" alt="Skeylo"></button>
-    <div class="top-r2"><button class="dwbtn" id="dwbtn"><span class="dwring"><svg class="r" viewBox="0 0 36 36"><circle class="trk" cx="18" cy="18" r="15.5"/><circle class="prg" cx="18" cy="18" r="15.5" stroke-dasharray="97.4" stroke-dashoffset="97.4"/></svg><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9.5 2h5M12 2v3"/></svg></span><span class="lbl" id="dwLbl">Deep Work</span><span class="t" id="dwT" hidden></span><span class="dwmates" id="dwMates"></span></button>
-    <button class="me" data-logout title="Promeni osobu"><img class="meImg" alt=""><span class="meName"></span></button></div>
+    <div class="top-r2"><button class="me" data-logout title="Promeni osobu"><img class="meImg" alt=""><span class="meName"></span></button></div>
   </header>
   <section class="hero">
     <div class="hero-l">
@@ -99,12 +98,11 @@
     </div>
   </section>
   <section class="cards">
-    <button class="card start" data-go="projects" style="animation-delay:.6s">
+    <!-- klijenti: kosi paneli preko pozadine osobe (updClients u app.js) -->
+    <nav class="cfx start" id="dashClients" aria-label="Klijenti">
       <span class="sbg" aria-hidden="true"><img src="/os-app/img/654312f796.jpg" alt=""></span>
-      <img class="icon" src="/os-app/img/e20eeaf7f1.png" alt="">
-      <h2>Client<br><span class="grad" id="startWord">Manager</span></h2>
-      <span class="arrow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
-    </button>
+      <div class="cfx-row" id="cfxRow"></div>
+    </nav>
     <!-- Daily i Weekly Organisation (org.js): samo kad je uključeno za osobu -->
     <div class="og-dash" id="ogDash" hidden></div>
     <button class="card fincard taskcard" data-go="tasks" style="animation-delay:.7s">
@@ -117,7 +115,7 @@
       <p id="dashTasks">Tvoji zadaci</p>
       <span class="arrow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
     </button>
-    <button class="card fincard" data-go="money" style="animation-delay:.8s">
+    <button class="card fincard" id="finCard" data-go="money" style="animation-delay:.8s">
       <svg class="coins" viewBox="0 0 230 210" aria-hidden="true">
 <defs>
 <linearGradient id="cTop" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff0c4"/><stop offset=".45" stop-color="#f6b64c"/><stop offset="1" stop-color="#e1802c"/></linearGradient>
@@ -134,7 +132,9 @@
 <path class="spark sp2" d="M30 132 l2 6 6 2 -6 2 -2 6 -2 -6 -6 -2 6 -2z" fill="#ffd28a"/>
 <path class="spark sp3" d="M110 22 l2 5 5 2 -5 2 -2 5 -2 -5 -5 -2 5 -2z" fill="#fff3d6"/>
 </svg>
+      <span class="lmdue" id="fkDue" hidden></span>
       <h2>Skeylo<br>Finance</h2>
+      <p>Uplate, isplate i fakture</p>
       <span class="arrow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
     </button>
     <button class="card fincard ckcard" id="ckCard" data-go="cockpit" style="animation-delay:.85s" hidden>
@@ -150,15 +150,6 @@
         <g fill="rgba(255,255,255,.08)"></g>
         <rect x="22" y="54" width="20" height="18" rx="5" fill="rgba(255,255,255,.08)" class=""/><rect x="51" y="54" width="20" height="18" rx="5" fill="rgba(255,255,255,.08)" class=""/><rect x="80" y="54" width="20" height="18" rx="5" fill="var(--orange)" class=""/><rect x="109" y="54" width="20" height="18" rx="5" fill="rgba(255,255,255,.08)" class=""/><rect x="138" y="54" width="20" height="18" rx="5" fill="rgba(255,255,255,.08)" class=""/><rect x="22" y="81" width="20" height="18" rx="5" fill="rgba(255,255,255,.08)" class=""/><rect x="51" y="81" width="20" height="18" rx="5" fill="rgba(255,255,255,.08)" class=""/><rect x="80" y="81" width="20" height="18" rx="5" fill="rgba(255,255,255,.08)" class=""/><rect x="109" y="81" width="20" height="18" rx="5" fill="rgba(255,255,255,.08)" class=""/><rect x="138" y="81" width="20" height="18" rx="5" fill="var(--orange)" class="cl"/><rect x="22" y="108" width="20" height="18" rx="5" fill="rgba(255,255,255,.08)" class=""/><rect x="51" y="108" width="20" height="18" rx="5" fill="var(--orange)" class="cl"/><rect x="80" y="108" width="20" height="18" rx="5" fill="rgba(255,255,255,.08)" class=""/><rect x="109" y="108" width="20" height="18" rx="5" fill="var(--orange)" class=""/><rect x="138" y="108" width="20" height="18" rx="5" fill="rgba(255,255,255,.08)" class=""/></svg>
       <h2>Skeylo Calendar</h2>
-    </button>
-    <button class="card fincard fkcard" id="fkCard" data-go="fakture" style="animation-delay:.885s">
-      <svg class="fkill" viewBox="0 0 200 170" aria-hidden="true"><defs><linearGradient id="fkg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f3b04c"/><stop offset="1" stop-color="#e1802c"/></linearGradient></defs>
-        <g class="fk-p2"><rect x="62" y="22" width="104" height="132" rx="10" fill="#2a2119" stroke="rgba(255,200,150,.14)"/></g>
-        <g class="fk-p1"><rect x="40" y="12" width="108" height="140" rx="10" fill="#f4ebdc"/><rect x="40" y="12" width="108" height="6" rx="3" fill="url(#fkg)"/><rect x="52" y="30" width="34" height="9" rx="3" fill="#e1802c"/><rect x="104" y="30" width="32" height="5" rx="2.5" fill="#1b2328"/><rect x="112" y="39" width="24" height="3.5" rx="1.75" fill="#a89a88"/><rect x="52" y="56" width="40" height="22" rx="4" fill="#e9dfcf"/><rect x="96" y="56" width="40" height="22" rx="4" fill="#e9dfcf"/><rect x="52" y="86" width="84" height="8" rx="2" fill="#1b2328"/><rect x="56" y="101" width="44" height="3.5" rx="1.75" fill="#8a8580"/><rect x="116" y="101" width="20" height="3.5" rx="1.75" fill="#8a8580"/><rect x="88" y="114" width="48" height="13" rx="4" fill="#e9dfcf"/><rect x="104" y="118.5" width="28" height="4" rx="2" fill="url(#fkg)"/></g>
-        <g class="fk-ok"><circle cx="150" cy="128" r="17" fill="url(#fkg)"/><path d="m142 128 5.5 5.5L158 123" fill="none" stroke="#1a0e04" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></g>
-      </svg>
-      <span class="lmdue" id="fkDue" hidden></span>
-      <h2>Fakture</h2>
     </button>
     <!-- Top Goals (goals.js): kartica kao ostala dugmad; stanje ciljeva u #dashGoals -->
     <button class="card fincard gocard" id="goCard" data-go="goals" style="animation-delay:.887s">
@@ -459,7 +450,7 @@
   <div id="fakBody"></div>
 </div>
 
-<!-- PERSONAL FINANCE PANEL -->
+<!-- SKEYLO FINANCE (finance.js); fakture su kartice istog segmenta -->
 <div id="money" class="screen wrap" hidden>
   <header class="top">
     <button class="pill" data-go=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M11 18l-6-6 6-6"/></svg>Dashboard</button>
@@ -522,6 +513,7 @@
     <div class="cm-id" id="cmId"></div>
     <div class="tl-actions">
       <button class="pill" id="cmTg" type="button" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/></svg>Pošalji poruku timu</button>
+      <button class="pill cmcx" id="cmCx" type="button" hidden>Otkazano <b></b></button>
       <button class="pill solid" id="newScript"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>Nova skripta</button>
     </div>
   </div>
@@ -546,9 +538,7 @@
 <input type="file" id="fileImg" accept="image/*" hidden>
 <input type="file" id="fileAny" hidden>
 <div class="slash" id="slash" hidden></div>
-<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><linearGradient id="dwg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="var(--gold)"/><stop offset="1" stop-color="var(--orange)"/></linearGradient></defs></svg>
-<button class="dwpill" id="dwpill" aria-label="Deep Work tajmer"><span class="dwring"><svg class="r" viewBox="0 0 36 36"><circle class="trk" cx="18" cy="18" r="15.5"/><circle class="prg" cx="18" cy="18" r="15.5" stroke-dasharray="97.4" stroke-dashoffset="0"/></svg></span><span class="t" id="dwpillT">90:00</span><span class="l">Deep Work</span></button>
-<div class="dwo" id="dwo" hidden role="dialog" aria-modal="true" aria-label="Deep Work"><button class="min" id="dwmin" aria-label="Umanji"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button><div class="dwc" id="dwc"></div></div>
+<div class="trash cxd" id="cxDrop" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m5.7 5.7 12.6 12.6"/></svg><span>Pusti ovde da otkažeš</span></div>
 <div class="trash" id="trash" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/></svg><span>Pusti ovde za brisanje</span></div>
 
 <!-- SHEET -->
@@ -566,6 +556,22 @@
       <button type="submit" class="pill solid" id="sheetOk">Dodaj</button>
     </div>
   </form>
+</div>
+
+<!-- OTKAZANE SKRIPTE -->
+<div class="scrim" id="cxList" hidden>
+  <div class="sheet cx-sheet" role="dialog" aria-modal="true" aria-labelledby="cxH">
+    <h3 id="cxH">Otkazane skripte</h3>
+    <ul class="cx-rows" id="cxRows"></ul>
+    <div class="row2"><button type="button" class="pill" id="cxClose">Zatvori</button></div>
+  </div>
+</div>
+<div class="scrim" id="cxAsk" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="cxAskT">
+    <h3>Skripta je otkazana</h3>
+    <p id="cxAskT"></p>
+    <div class="row2"><button type="button" class="pill" id="cxAskNo">Ostavi</button><button type="button" class="pill solid" id="cxAskYes">Skloni</button></div>
+  </div>
 </div>
 
 <!-- FINANCE WIZARD -->
@@ -736,6 +742,7 @@
 <script src="/os-app/notes.js"></script>
 <script src="/os-app/fakture-doc.js"></script>
 <script src="/os-app/fakture.js"></script>
+<script src="/os-app/raspodela.js"></script>
 <script src="/os-app/finance.js"></script>
 <script src="/os-app/quarters.js"></script>
 <script src="/os-app/meetcore.js"></script>

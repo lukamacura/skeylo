@@ -12,58 +12,6 @@
   font-display: block;
 }
 
-/* ---------- kartica na dashboardu ---------- */
-.fkcard .fkill {
-  position: absolute;
-  z-index: 0;
-  right: clamp(16px, 3vw, 34px);
-  top: 50%;
-  margin-top: -78px;
-  width: min(40%, 184px);
-  height: auto;
-  pointer-events: none;
-  filter: drop-shadow(0 18px 30px rgba(0, 0, 0, 0.55));
-  transition: transform 0.4s var(--spring);
-}
-.fkcard:hover .fkill {
-  transform: translateY(-6px) rotate(-2deg);
-}
-.fkill .fk-p1,
-.fkill .fk-p2,
-.fkill .fk-ok {
-  transform-box: fill-box;
-  transform-origin: center;
-}
-.fkill .fk-p1 {
-  animation: fkFloat 6s ease-in-out infinite;
-}
-.fkill .fk-p2 {
-  animation: fkFloat 6s -2s ease-in-out infinite;
-}
-.fkill .fk-ok {
-  animation: fkPop 4s ease-in-out infinite;
-}
-@keyframes fkFloat {
-  50% {
-    transform: translateY(-3px) rotate(-1deg);
-  }
-}
-@keyframes fkPop {
-  0%,
-  70%,
-  100% {
-    transform: scale(1);
-  }
-  80% {
-    transform: scale(1.12);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .fkill * {
-    animation: none !important;
-  }
-}
-
 /* ---------- okvir ---------- */
 #fakBody {
   padding-top: clamp(8px, 2vw, 20px);
@@ -1538,11 +1486,6 @@
   color: var(--gold);
   font-family: var(--f-display);
   font-size: 18px;
-}
-
-/* oznaka na kartici dashboarda */
-.fkcard .lmdue {
-  margin-bottom: 4px;
 }
 
 /* ---------- uži ekrani ---------- */

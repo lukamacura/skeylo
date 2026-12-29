@@ -122,6 +122,10 @@ export type Entity = {
   desc: string;
   cv?: string;
   defaults?: Data; // podrazumevani where (npr. samo otvoreni taskovi)
+  /* os_find ih izostavi (i kaže koliko) dok se ne traže preko polja omitBy ili po id-ju */
+  omit?: (d: Doc) => boolean;
+  omitBy?: string;
+  omitNote?: string;
   sort?: (a: Doc, b: Doc) => number;
   fields: Field[];
   include?: Record<
@@ -151,7 +155,18 @@ const created = (x: Ctx) => {
   const t = Date.now();
   return { createdAt: t, createdBy: x.me.slug, order: t };
 };
-const statusIds = (): string[] => OS_SCHEMA.statuses.map((s) => s.id);
+const CANCELED: string = OS_SCHEMA.canceled.id;
+const statusIds = (): string[] => [
+  ...OS_SCHEMA.statuses.map((s) => s.id),
+  CANCELED,
+];
+/* otkazana skripta pamti fazu, mesto u koloni, osobu i vreme (isto kao app.js) */
+const cancelFields = (x: Ctx, from: string, order: unknown) => ({
+  canceledFrom: from,
+  canceledOrder: num(order),
+  canceledBy: x.me.slug,
+  canceledAt: Date.now(),
+});
 const statusIx = (id: unknown) => {
   const i = statusIds().indexOf(str(id) || "write");
   return i < 0 ? 99 : i;
@@ -632,11 +647,18 @@ const E_SCRIPT: Entity = {
     "clientId",
     "monthId",
     "order",
+    "canceledFrom",
+    "canceledOrder",
+    "canceledBy",
+    "canceledAt",
     "createdAt",
     "createdBy",
     "updatedAt",
     "updatedBy",
   ],
+  omit: (d) => str(d.d.status) === CANCELED,
+  omitBy: "status",
+  omitNote: `canceled scripts left out; add where {status: "${OS_SCHEMA.canceled.name}"} to see them`,
   fields: [
     fClient(),
     fPeriod(),
@@ -648,7 +670,7 @@ const E_SCRIPT: Entity = {
       w: 1,
       cv: 1,
       vals: statusIds(),
-      note: "id, name or client name; default write",
+      note: "id, name or client name; default write. canceled is not a pipeline stage: it keeps the text and comments, hides the script from the client, and remembers the stage it came from. Set status to canceledFrom to bring it back",
       get: (d) => str(d.status) || "write",
     },
     {
@@ -681,6 +703,9 @@ const E_SCRIPT: Entity = {
       get: (d) => scriptMarkdown(d, false),
       set: (v) => scriptBody(str(v)),
     },
+    { k: "canceledFrom", t: "str", note: "stage before canceling" },
+    { k: "canceledBy", t: "str" },
+    { k: "canceledAt", t: "stamp" },
     fUpdated,
     { k: "updatedBy", t: "str" },
   ],
@@ -729,6 +754,7 @@ const E_SCRIPT: Entity = {
           props: "",
           ...scriptBody(""),
           ...w.data,
+          ...(status === CANCELED ? cancelFields(x, "write", order) : {}),
           monthId: w.periodId,
           clientId: w.clientId,
           order,
@@ -740,8 +766,9 @@ const E_SCRIPT: Entity = {
     ];
   },
   async update(x, w, cur) {
-    const patch = { ...w.data };
+    const patch: Data = { ...w.data };
     const to = str(patch.status);
+    const was = str(cur.d.status) || "write";
     const month = str(patch.monthId) || str(cur.d.monthId);
     if (
       (to && to !== (str(cur.d.status) || "write")) ||
@@ -753,6 +780,23 @@ const E_SCRIPT: Entity = {
         to || str(cur.d.status) || "write",
         orderCache(x),
       );
+    if (to === CANCELED && was !== CANCELED)
+      Object.assign(patch, cancelFields(x, was, cur.d.order));
+    else if (to && to !== CANCELED && was === CANCELED) {
+      // nazad u istu fazu istog meseca: i na isto mesto u koloni
+      if (
+        to === str(cur.d.canceledFrom) &&
+        month === str(cur.d.monthId) &&
+        typeof cur.d.canceledOrder === "number"
+      )
+        patch.order = cur.d.canceledOrder;
+      Object.assign(patch, {
+        canceledFrom: null,
+        canceledOrder: null,
+        canceledBy: null,
+        canceledAt: null,
+      });
+    }
     const ops: Op[] = [
       {
         op: "patch",
@@ -2210,6 +2254,10 @@ const ymOf = (d: Data) =>
     ? `${num(d.year)}-${String(num(d.month)).padStart(2, "0")}`
     : str(d.date).slice(0, 7);
 
+const inSplit = (d: Data) => !!(d.split || d.splitId);
+const SPLIT_MSG =
+  "This entry belongs to an invoice split; change it in Skeylo Finance in the OS.";
+
 const E_FINANCE: Entity = {
   name: "finance",
   col: OS_COLS.ledger,
@@ -2217,7 +2265,7 @@ const E_FINANCE: Entity = {
   scope: "client",
   list: ["id", "month", "kind", "amount", "cur", "note"],
   ops: "cud",
-  desc: "Skeylo Finance entry: in = client payment, pay = payout to the team, exp = expense; invoices are separate",
+  desc: "Skeylo Finance entry: in = client payment, pay = payout to the team, exp = expense; a paid invoice adds its own entry and its split is done in the OS",
   cv: "never",
   sort: (a, b) =>
     (ymOf(b.d) + str(b.d.date)).localeCompare(ymOf(a.d) + str(a.d.date)),
@@ -2304,6 +2352,22 @@ const E_FINANCE: Entity = {
         },
       },
     ];
+  },
+  // zbir raspodele mora da ostane jednak uplati, a to proverava samo OS (raspodela.js)
+  async update(x, w, cur) {
+    if (inSplit(cur.d)) bad(SPLIT_MSG);
+    return [
+      {
+        op: "patch",
+        col: OS_COLS.ledger,
+        id: cur.id,
+        data: { ...w.data, ...stampOf(x) },
+      },
+    ];
+  },
+  async remove(_x, cur) {
+    if (inSplit(cur.d)) bad(SPLIT_MSG);
+    return [{ op: "delete", col: OS_COLS.ledger, id: cur.id }];
   },
 };
 

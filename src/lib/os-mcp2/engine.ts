@@ -484,6 +484,14 @@ export async function find(E: Entity, a: FindArgs, x: Ctx): Promise<Data> {
     }
     ds = hit;
   }
+  // zapisi koji se bez izričitog filtera ne prikazuju (otkazane skripte), uz broj izostavljenih
+  let left: Data | null = null;
+  if (E.omit && !(E.omitBy! in where) && !("id" in where)) {
+    const all = ds.length;
+    ds = ds.filter((d) => !E.omit!(d));
+    if (all > ds.length)
+      left = { omitted: all - ds.length, omitted_note: E.omitNote };
+  }
   const n = ds.length;
 
   if (a.group_by?.length || a.sum) {
@@ -523,6 +531,7 @@ export async function find(E: Entity, a: FindArgs, x: Ctx): Promise<Data> {
     if (W.periodTop) top.period = W.periodTop;
     if (gs.length) top[sf ? "sums" : "counts"] = root;
     if (sf) top.sum = Math.round(total * 100) / 100;
+    Object.assign(top, left);
     return top;
   }
 
@@ -588,6 +597,7 @@ export async function find(E: Entity, a: FindArgs, x: Ctx): Promise<Data> {
   const res: Data = {};
   if (W.periodTop) res.period = W.periodTop;
   res.n = n;
+  Object.assign(res, left);
   res.cols = outCols;
   res.rows = rows;
   if (from + limit < n) res.more = String(from + limit);

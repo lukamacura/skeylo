@@ -76,6 +76,9 @@
   ];
   const COLORS = ["#4fbfa8", "#6c9cff", "#a98bff", "#e0679a", "#d9c35a"];
   /* faze i formati skripte: src/lib/os-schema.ts preko /os/env.js (isti izvor čitaju CRM i MCP) */
+  /* otkazane skripte nisu faza: ne ulaze u kolone ni u brojeve */
+  const CANCELED = window.OS_SCHEMA.canceled;
+  const isLive = (s) => s.status !== CANCELED.id;
   const STATUSES = window.OS_SCHEMA.statuses.map((s) => ({
     id: s.id,
     name: s.name,
@@ -888,6 +891,7 @@
     sub("orgTasks"); // Daily/Weekly Organisation: van S.ready
   })();
   function refresh(col) {
+    updClients();
     if (!$("#pm").hidden) renderPM();
     if (!$("#kf").hidden) renderKF();
     if (!$("#mh").hidden) renderMH();
@@ -993,7 +997,6 @@
   function show(id) {
     setTimeout(() => {
       try {
-        dwRender();
         updBar();
       } catch (e) {}
     }, 0);
@@ -1283,6 +1286,7 @@
       applyTheme(null);
       view = { name: "dash" };
       show("dash");
+      updClients();
       updateDashEarn();
       updateDashTasks();
       updateGenAvs();
@@ -1315,8 +1319,6 @@
       }
       return;
     }
-    if (typeof dwBlocking === "function" && dwBlocking() && $("#dwo").hidden)
-      dwOpen();
     route();
   });
   document.addEventListener("click", (e) => {
@@ -1401,9 +1403,6 @@
     } catch (e) {}
     me = null;
     store.del();
-    DW = null;
-    clearInterval(dwTick);
-    dwRender();
     applyTheme(null);
     OS.signOut().finally(() => location.replace(location.pathname));
   }
@@ -1413,7 +1412,7 @@
     $$(".meName").forEach((n) => (n.textContent = u.name));
     $("#heroImg").src = HERO[u.id] || IMG[u.id];
     $("#heroImg").alt = u.name;
-    const sbg = $(".card.start .sbg img");
+    const sbg = $("#dashClients .sbg img");
     sbg.dataset.def ||= sbg.getAttribute("src");
     sbg.src = START_BG[u.id] || sbg.dataset.def;
     renderGreeting(u);
@@ -1421,7 +1420,6 @@
     updateDashCal();
     updLeadCard();
     route();
-    dwLoad();
   }
   /* prijava, prva registracija i nova lozinka: auth.js */
   const auth = OSAuth({
@@ -1720,7 +1718,7 @@
   function monthFolder(it, c, i, cur) {
     const L = creativesOf(it.id),
       sc = S.scripts
-        .filter((s) => s.monthId === it.id)
+        .filter((s) => s.monthId === it.id && isLive(s))
         .sort(
           (a, b) =>
             (b.updatedAt || b.order || 0) - (a.updatedAt || a.order || 0),
@@ -1854,7 +1852,7 @@
   function renderKF() {
     if ($("#kf").hidden) return;
     if (NV && NV.on()) {
-      NV.renderClient(firstKF);
+      NV.renderClient();
       firstKF = false;
       return;
     }
@@ -2095,7 +2093,7 @@
     const pq = QS && QS.parentOf(S.items, it);
     $("#mhId").innerHTML = idHTML(it, c, c.name + (pq ? " · " + pq.title : ""));
     if (!anim) $("#mhId .w>span").style.animation = "none";
-    const scripts = S.scripts.filter((s) => s.monthId === it.id);
+    const scripts = S.scripts.filter((s) => s.monthId === it.id && isLive(s));
     const max = Math.max(
       1,
       ...STATUSES.map(
@@ -2254,7 +2252,7 @@
     } else {
       const ms = QS.monthsOf(S.items, q);
       const sum = (m) => {
-        const sc = S.scripts.filter((x) => x.monthId === m.id);
+        const sc = S.scripts.filter((x) => x.monthId === m.id && isLive(x));
         return {
           n: sc.length,
           by: STATUSES.map((s) => ({
@@ -5480,7 +5478,8 @@
     if (!firstCM) $("#cmId .w>span").style.animation = "none";
     const anim = firstCM;
     firstCM = false;
-    const scripts = S.scripts.filter((s) => s.monthId === it.id);
+    const scripts = S.scripts.filter((s) => s.monthId === it.id && isLive(s));
+    renderCanceled(it.id);
     const sl = root.scrollLeft;
     root.innerHTML = STATUSES.map((st, si) => {
       const list = scripts
@@ -5667,25 +5666,31 @@
     drag.ph = ph;
     sb.classList.add("dragging");
     document.body.style.userSelect = "none";
-    $("#trash").classList.add("show");
+    DROPS.forEach((z) => $(z).classList.add("show", "duo"));
     try {
       navigator.vibrate && navigator.vibrate(12);
     } catch (e) {}
     scrollLoop();
     moveDrag();
   }
+  /* zone koje se vide samo dok se kartica prevlači: otkazivanje i brisanje */
+  const DROPS = ["#cxDrop", "#trash"];
   function moveDrag() {
     const { ghost, ph } = drag;
-    const tr = $("#trash").getBoundingClientRect();
     const hot =
-      drag.x >= tr.left - 10 &&
-      drag.x <= tr.right + 10 &&
-      drag.y >= tr.top - 16 &&
-      drag.y <= tr.bottom + 10;
-    if (hot !== !!drag.hot) {
+      DROPS.find((z) => {
+        const r = $(z).getBoundingClientRect();
+        return (
+          drag.x >= r.left - 4 &&
+          drag.x <= r.right + 4 &&
+          drag.y >= r.top - 16 &&
+          drag.y <= r.bottom + 10
+        );
+      }) || null;
+    if (hot !== (drag.hot || null)) {
       drag.hot = hot;
-      $("#trash").classList.toggle("hot", hot);
-      ghost.classList.toggle("doomed", hot);
+      DROPS.forEach((z) => $(z).classList.toggle("hot", z === hot));
+      ghost.classList.toggle("doomed", !!hot);
       try {
         hot && navigator.vibrate && navigator.vibrate(8);
       } catch (e) {}
@@ -5746,8 +5751,8 @@
     setTimeout(() => (justDragged = false), 60);
     sb.classList.remove("dragging");
     document.body.style.userSelect = "";
-    const trash = $("#trash");
-    trash.classList.remove("show", "hot");
+    const trash = $(d.hot || "#trash");
+    DROPS.forEach((z) => $(z).classList.remove("show", "hot"));
     if (d.hot) {
       const tr = trash.getBoundingClientRect();
       d.ghost.classList.add("gone");
@@ -5759,8 +5764,9 @@
           d.ph.remove();
           d.card.classList.remove("lifted");
           const s = S.scripts.find((x) => x.id === d.id);
-          if (s) deleteScript(s);
-          else renderCM();
+          if (!s) renderCM();
+          else if (d.hot === "#cxDrop") cancelScript(s);
+          else deleteScript(s);
         },
         reduce ? 0 : 320,
       );
@@ -6273,8 +6279,7 @@
   function renderProps(force) {
     const s = curScript();
     if (!s) return;
-    const st =
-      STATUSES.find((x) => x.id === (s.status || "write")) || STATUSES[0];
+    const st = stageOf(s.status);
     const sig = JSON.stringify([
       s.status,
       s.format,
@@ -6371,10 +6376,12 @@
     pop.className = "pop";
     pop.dataset.kind = kind;
     if (kind === "status")
-      pop.innerHTML = STATUSES.map(
-        (st) =>
-          `<button data-set-status="${st.id}"><span class="stag" style="--c:${st.c}">${st.name}</span>${(s.status || "write") === st.id ? IC.check : ""}</button>`,
-      ).join("");
+      pop.innerHTML =
+        STATUSES.map(
+          (st) =>
+            `<button data-set-status="${st.id}"><span class="stag" style="--c:${st.c}">${st.name}</span>${(s.status || "write") === st.id ? IC.check : ""}</button>`,
+        ).join("") +
+        `<button class="pcx" data-set-status="${CANCELED.id}"><span class="stag" style="--c:${CANCELED.color}">${CANCELED.name}</span>${isLive(s) ? "" : IC.check}</button>`;
     else if (kind === "angle") {
       pop.classList.add("wide");
       const angs = S.angles
@@ -6409,7 +6416,10 @@
         f = e.target.closest("[data-set-format]");
       if (a) {
         const st = a.dataset.setStatus;
-        if (st !== s.status) {
+        if (st === CANCELED.id) {
+          if (isLive(s)) cancelScript(s);
+        } else if (!isLive(s)) restoreScript(s, st);
+        else if (st !== s.status) {
           const max = S.scripts
             .filter((x) => x.monthId === s.monthId && x.status === st)
             .reduce((m, x) => Math.max(m, x.order || 0), 0);
@@ -7616,6 +7626,200 @@
     openSheet(edCol === "cpages" ? "delpage" : "delete");
   $("#delScriptTop").onclick = () =>
     openSheet(edCol === "cpages" ? "delpage" : "delete");
+  const stageOf = (id) =>
+    id === CANCELED.id
+      ? { ...CANCELED, c: CANCELED.color }
+      : STATUSES.find((x) => x.id === (id || "write")) || STATUSES[0];
+  const NOT_CX = {
+    canceledFrom: null,
+    canceledOrder: null,
+    canceledBy: null,
+    canceledAt: null,
+  };
+  const cxStamp = () => ({
+    updatedAt: Date.now(),
+    updatedBy: me ? me.id : null,
+  });
+  /* neotkucane izmene iz otvorene skripte idu u bazu pre promene faze */
+  async function cxFlush(s) {
+    if (edId !== s.id || edCol !== "scripts") return;
+    if (NT) await NT.flush();
+    await flushSave();
+  }
+  /* Otkazivanje menja samo fazu; tekst, komentari i ostala polja ostaju. Vraćanje vraća
+     skriptu u istu fazu i na isto mesto u koloni. */
+  async function cancelScript(s) {
+    const id = s.id,
+      old = { status: s.status || "write", order: s.order || 0 };
+    try {
+      await cxFlush(s);
+      await api.upd("scripts", id, {
+        status: CANCELED.id,
+        canceledFrom: old.status,
+        canceledOrder: old.order,
+        canceledBy: me ? me.id : null,
+        canceledAt: Date.now(),
+        ...cxStamp(),
+      });
+    } catch (e) {
+      toast(errMsg(e));
+      refresh();
+      return;
+    }
+    cxRefresh(id);
+    /* scene koje tek treba da se snime; prošla snimanja ostaju kao istorija */
+    const scenes = S.entities.filter(
+      (e) => e.scriptId === id && e.date && e.date >= todayStr(),
+    );
+    let removed = [];
+    if (scenes.length && (await askScenes(scenes))) {
+      for (const e of scenes) {
+        const was = {
+          date: e.date,
+          start: e.start || "",
+          dayOrder: e.dayOrder || 0,
+        };
+        try {
+          await api.upd("entities", e.id, { date: "", start: "", dayOrder: 0 });
+          removed.push([e.id, was]);
+        } catch (err) {
+          toast(errMsg(err));
+        }
+      }
+      refresh();
+    }
+    toast(`${s.title || "Bez naziva"}, otkazano`, async () => {
+      try {
+        await api.upd("scripts", id, { ...old, ...NOT_CX, ...cxStamp() });
+        for (const [eid, was] of removed) await api.upd("entities", eid, was);
+        markFresh(id);
+        cxRefresh(id);
+      } catch (e) {
+        toast(errMsg(e));
+      }
+    });
+  }
+  async function restoreScript(s, to) {
+    const from = s.canceledFrom || "write",
+      status = to || from;
+    let order = s.canceledOrder;
+    if (status !== from || typeof order !== "number")
+      order =
+        S.scripts
+          .filter(
+            (x) => x.monthId === s.monthId && (x.status || "write") === status,
+          )
+          .reduce((m, x) => Math.max(m, x.order || 0), 0) + 1000;
+    try {
+      await cxFlush(s);
+      await api.upd("scripts", s.id, {
+        status,
+        order,
+        ...NOT_CX,
+        ...cxStamp(),
+      });
+      markFresh(s.id);
+      cxRefresh(s.id);
+      toast(`${s.title || "Bez naziva"}, vraćeno u ${stageOf(status).name}`);
+    } catch (e) {
+      toast(errMsg(e));
+      refresh();
+    }
+  }
+  function cxRefresh(id) {
+    refresh();
+    if (edId === id && edCol === "scripts") renderProps(true);
+  }
+  /* pitanje posle otkazivanja: true = skloni i sa snimanja */
+  let cxAns = null;
+  function askScenes(scenes) {
+    const days = [...new Set(scenes.map((e) => e.date))]
+      .sort()
+      .map((d) => fmtDay.format(pdate(d)).replace(/\.$/, ""));
+    $("#cxAskT").textContent =
+      `Skripta je na snimanju ${days.join(" i ")}. Skloni je i odatle?`;
+    const el = $("#cxAsk");
+    el.hidden = false;
+    requestAnimationFrame(() => el.classList.add("open"));
+    setTimeout(() => $("#cxAskNo").focus(), 60);
+    return new Promise((res) => (cxAns = res));
+  }
+  function cxAnswer(v) {
+    if (!cxAns) return;
+    const f = cxAns;
+    cxAns = null;
+    hideCx("#cxAsk");
+    f(v);
+  }
+  function hideCx(q) {
+    const el = $(q);
+    el.classList.remove("open");
+    setTimeout(
+      () => {
+        if (!el.classList.contains("open")) el.hidden = true;
+      },
+      reduce ? 0 : 250,
+    );
+  }
+  $("#cxAskNo").onclick = () => cxAnswer(false);
+  $("#cxAskYes").onclick = () => cxAnswer(true);
+  $("#cxAsk").addEventListener("click", (e) => {
+    if (e.target.id === "cxAsk") cxAnswer(false);
+  });
+
+  /* "Otkazano N" pored "Nova skripta": spisak za taj mesec */
+  function renderCanceled(mid) {
+    const L = S.scripts
+      .filter((s) => s.monthId === mid && !isLive(s))
+      .sort((a, b) => (b.canceledAt || 0) - (a.canceledAt || 0));
+    const btn = $("#cmCx");
+    btn.hidden = !L.length;
+    btn.querySelector("b").textContent = L.length;
+    if (!L.length) {
+      if (!$("#cxList").hidden) hideCx("#cxList");
+      return;
+    }
+    $("#cxRows").innerHTML = L.map((s) => {
+      const who = TEAM.find((u) => u.id === s.canceledBy);
+      const st = stageOf(s.canceledFrom);
+      return `<li><button type="button" class="cx-t" data-cx-open="${esc(s.id)}"><b>${esc(s.title || "Bez naziva")}</b><small>${[
+        "iz " + st.name,
+        who && who.name,
+        s.canceledAt && fmtDay.format(new Date(s.canceledAt)),
+      ]
+        .filter(Boolean)
+        .map(esc)
+        .join(
+          " · ",
+        )}</small></button><button type="button" class="pill" data-cx-back="${esc(s.id)}" aria-label="Vrati: ${esc(s.title || "Bez naziva")}">Vrati</button></li>`;
+    }).join("");
+  }
+  $("#cmCx").onclick = () => {
+    const el = $("#cxList");
+    el.hidden = false;
+    requestAnimationFrame(() => el.classList.add("open"));
+    setTimeout(() => $("#cxClose").focus(), 60);
+  };
+  $("#cxClose").onclick = () => hideCx("#cxList");
+  $("#cxList").addEventListener("click", (e) => {
+    if (e.target.id === "cxList") return hideCx("#cxList");
+    const o = e.target.closest("[data-cx-open]"),
+      b = e.target.closest("[data-cx-back]");
+    if (o) {
+      hideCx("#cxList");
+      edReturn = view.id;
+      nav("s-" + o.dataset.cxOpen);
+    }
+    if (b) {
+      b.disabled = true;
+      const s = S.scripts.find((x) => x.id === b.dataset.cxBack);
+      if (s) restoreScript(s);
+    }
+  });
+  addEventListener("hashchange", () => {
+    if (!$("#cxList").hidden) hideCx("#cxList");
+    cxAnswer(false);
+  });
   async function deleteScript(s) {
     /* tekst koji blok editor još nije sačuvao ide u kopiju za "Poništi" */
     if (edId === s.id && NT) await NT.flush();
@@ -7884,6 +8088,8 @@
       if (!$("#rscrim").hidden) closeReportSheet();
       if (!$("#tscrim").hidden) closeTaskDetail();
       if (!$("#mscrim").hidden) closeModelSheet();
+      if (!$("#cxList").hidden) hideCx("#cxList");
+      cxAnswer(false);
       closePops();
       closeSwitch();
     }
@@ -7958,7 +8164,8 @@
         }
         btn.disabled = false;
         closeSheet();
-        if (view.name === "kf" && view.id === c.id) nav("projects");
+        if (NV && NV.on()) nav("");
+        else if (view.name === "kf" && view.id === c.id) nav("projects");
         firstPM = true;
         refresh();
         toast(`${c.name} obrisan`);
@@ -8754,8 +8961,10 @@
     const sched = S.scripts
       .filter((s) => (s.status || "write") === "schedule")
       .sort((a, b) => (a.order || 0) - (b.order || 0));
+    /* scena otkazane skripte ne čeka zakazivanje; vrati se kad se vrati i skripta */
+    const cxIds = new Set(S.scripts.filter((s) => !isLive(s)).map((s) => s.id));
     const unsched = S.entities
-      .filter((e) => !e.date)
+      .filter((e) => !e.date && !cxIds.has(e.scriptId))
       .sort((a, b) => (a.order || 0) - (b.order || 0));
     const now = new Date(),
       wk0 = new Date(
@@ -10300,20 +10509,47 @@
     }
   }
 
+  /* ---- klijenti na dashboardu ----
+     Znak bez pozadine za klijente koji ga imaju; ostali dobijaju otpremljen logo u okviru. */
+  const EMBLEM = {
+    ils: "/crm-app/img/ils-knot.webp",
+    QYyfu7IsBDDw5UHvHvxE: "/crm-app/img/neto.svg",
+    skeylo: ICON,
+  };
+  let cfxHtml = "";
+  function updClients() {
+    if ($("#dash").hidden) return;
+    const cs = [...S.clients].sort((a, b) => (a.order || 0) - (b.order || 0));
+    const panel = (c, i) => {
+      const L = logoOf(c),
+        line = S.ready && NV ? NV.clientLine(c) : "";
+      const mark = EMBLEM[c.id]
+        ? `<img class="cfx-em" src="${EMBLEM[c.id]}" alt="">`
+        : L
+          ? `<img class="cfx-lg" src="${esc(L.src)}" alt="">`
+          : `<b>${esc((c.name || "?").trim().charAt(0).toUpperCase())}</b>`;
+      return `<button type="button" class="cfx-p" data-go="k-${esc(c.id)}" style="--c:${esc(c.color || "#e1802c")};--i:${i}"><span class="cfx-m" aria-hidden="true">${mark}</span><span class="cfx-n">${esc(c.name || "Klijent")}</span><span class="cfx-l">${esc(line)}</span></button>`;
+    };
+    const html =
+      (cs.length || S.ready
+        ? cs.map(panel).join("")
+        : '<span class="cfx-p"></span>'.repeat(4)) +
+      `<button type="button" class="cfx-p cfx-all" data-go="projects" aria-label="Client Manager, svi klijenti" title="Svi klijenti">${SV('<path d="M5 12h14M13 6l6 6-6 6"/>', 2.4)}</button>`;
+    /* isti sadržaj se ne crta ponovo, da hover i ulazna animacija ostanu */
+    if (html !== cfxHtml) $("#cfxRow").innerHTML = cfxHtml = html;
+  }
+
   /* ---- dashboard cards ---- */
   function updateDashCal() {
     const ck = $("#ckCard"),
       cal = $("#calCard");
     if (!ck || !cal || !me) return;
     const nina = me.id === "nina";
-    const fk = $("#fkCard"),
-      go = $("#goCard");
+    const go = $("#goCard");
     ck.hidden = !nina;
-    /* Calendar i Fakture u istom redu, pa Top Goals cela širina; kod Nine je pored Calendar-a
-       Cockpit, pa su Fakture i Top Goals u istom redu */
-    cal.classList.toggle("wide2", !nina && !fk);
-    if (fk) fk.classList.toggle("wide2", nina && !go);
-    if (go) go.classList.toggle("wide2", !nina);
+    /* kod Nine je pored Calendar-a Cockpit, kod ostalih Calendar ide preko cele širine */
+    cal.classList.toggle("wide2", !nina);
+    if (go) go.classList.add("wide2");
   }
 
   /* ================= LEAD MANAGER ================= */
@@ -11626,374 +11862,6 @@
     }
   }
 
-  /* ---------------- deep work ---------------- */
-  const DW_DUR = 90 * 60 * 1000;
-  let DW = null,
-    dwTick = null,
-    dwRemote = {},
-    dwDone = false,
-    BR = null,
-    brTick = null;
-  const BR_DUR = 10 * 60 * 1000;
-  const brKey = () => "skeylo-br-" + (me ? me.id : "");
-  const brLeft = (b = BR) =>
-    b ? Math.max(0, b.dur - (Date.now() - b.start)) : 0;
-  const dwBlocking = () => !!BR || (dwDone && !DW);
-  const dwKey = () => "skeylo-dw-" + (me ? me.id : "");
-  function dwLeft(st = DW) {
-    if (!st) return 0;
-    const now = Date.now();
-    return Math.max(
-      0,
-      st.dur -
-        (now -
-          st.start -
-          (st.pausedTotal || 0) -
-          (st.pausedAt ? now - st.pausedAt : 0)),
-    );
-  }
-  const fmtMS = (ms) => {
-    const t = Math.ceil(ms / 1000);
-    const m = Math.floor(t / 60),
-      s = t % 60;
-    return String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
-  };
-  function dwSave() {
-    try {
-      DW
-        ? localStorage.setItem(dwKey(), JSON.stringify(DW))
-        : localStorage.removeItem(dwKey());
-    } catch (e) {}
-    try {
-      BR
-        ? localStorage.setItem(brKey(), JSON.stringify(BR))
-        : localStorage.removeItem(brKey());
-    } catch (e) {}
-    if (DB && me) {
-      const ref = DB.doc("focus/" + me.id);
-      (DW
-        ? ref.set({ member: me.id, ...DW })
-        : BR
-          ? ref.set({ member: me.id, brk: BR })
-          : ref.delete()
-      ).catch(() => {});
-    }
-  }
-  function dwLoad() {
-    DW = null;
-    dwDone = false;
-    BR = null;
-    try {
-      const v = localStorage.getItem(dwKey());
-      if (v) DW = JSON.parse(v);
-    } catch (e) {}
-    try {
-      const v = localStorage.getItem(brKey());
-      if (v) BR = JSON.parse(v);
-    } catch (e) {}
-    if (BR && brLeft() <= 0) BR = null;
-    if (DW && dwLeft() <= 0 && !DW.pausedAt) {
-      DW = null;
-      dwDone = true;
-      dwSave();
-      dwOpen();
-    }
-    if (BR) {
-      dwSave();
-      brLoop();
-      dwOpen();
-    }
-    dwRender();
-    dwLoop();
-  }
-  function brStart() {
-    BR = { start: Date.now(), dur: BR_DUR };
-    dwDone = false;
-    dwSave();
-    brLoop();
-    $("#dwc").innerHTML = "";
-    dwOverlay();
-    dwRender();
-  }
-  function brLoop() {
-    clearInterval(brTick);
-    if (!BR) return;
-    brTick = setInterval(() => {
-      if (BR && brLeft() <= 0) {
-        clearInterval(brTick);
-        BR = null;
-        dwSave();
-        dwChime();
-        $("#dwc").innerHTML = "";
-        brOverDone = true;
-        dwOverlay();
-        dwRender();
-        return;
-      }
-      if (!$("#dwo").hidden) dwOverlay();
-      dwRender();
-    }, 1000);
-  }
-  let brOverDone = false;
-  function dwStart() {
-    DW = { start: Date.now(), dur: DW_DUR, pausedAt: null, pausedTotal: 0 };
-    dwDone = false;
-    dwSave();
-    dwRender();
-    dwLoop();
-    try {
-      navigator.vibrate && navigator.vibrate(15);
-    } catch (e) {}
-  }
-  function dwPause() {
-    if (!DW) return;
-    if (DW.pausedAt) {
-      DW.pausedTotal += Date.now() - DW.pausedAt;
-      DW.pausedAt = null;
-    } else DW.pausedAt = Date.now();
-    dwSave();
-    dwRender();
-  }
-  function dwStop(done) {
-    DW = null;
-    dwSave();
-    dwRender();
-    if (done) {
-      dwDone = true;
-      dwChime();
-      dwOpen();
-    } else {
-      dwClose();
-      toast("Deep Work završen");
-    }
-  }
-  function dwLoop() {
-    clearInterval(dwTick);
-    if (!DW) return;
-    dwTick = setInterval(() => {
-      if (DW && !DW.pausedAt && dwLeft() <= 0) {
-        clearInterval(dwTick);
-        dwStop(true);
-        return;
-      }
-      dwRender();
-    }, 1000);
-  }
-  function setRing(el, frac, circ) {
-    if (el) el.style.strokeDashoffset = (circ * (1 - frac)).toFixed(2);
-  }
-  function dwRender() {
-    const on = !!DW,
-      left = dwLeft(),
-      frac = on ? 1 - left / DW.dur : 0,
-      paused = on && !!DW.pausedAt;
-    const b = $("#dwbtn");
-    if (b) {
-      b.classList.toggle("on", on);
-      b.classList.toggle("paused", paused);
-      $("#dwT").hidden = !on;
-      $("#dwT").textContent = fmtMS(left);
-      $("#dwLbl").hidden = on;
-      setRing(b.querySelector(".prg"), on ? 1 - frac : 0, 97.4);
-    }
-    const p = $("#dwpill");
-    const showPill =
-      on && me && $("#dash").hidden && $("#dwo").hidden && $("#login").hidden;
-    p.classList.toggle("show", !!showPill);
-    p.classList.toggle("paused", paused);
-    $("#dwpillT").textContent = fmtMS(left);
-    setRing(p.querySelector(".prg"), on ? 1 - frac : 0, 97.4);
-    if (!$("#dwo").hidden && !BR) dwOverlay();
-    $("#dwmin").hidden = dwBlocking() || brOverDone;
-    const lock = dwBlocking() && !$("#dwo").hidden;
-    $$(".screen").forEach((el) => {
-      el.inert = lock;
-    });
-    $("#dwpill").inert = lock;
-    document.title = BR
-      ? fmtMS(brLeft()) + " · Odmor"
-      : on && !paused
-        ? fmtMS(left) + " · Deep Work"
-        : "Skeylo OS";
-    const mates = Object.values(dwRemote).filter(
-      (r) => r.member !== (me && me.id) && dwLeft(r) > 0,
-    );
-    const mt = $("#dwMates");
-    if (mt) {
-      const sig = mates.map((m) => m.member).join();
-      if (mt.dataset.sig !== sig) {
-        mt.dataset.sig = sig;
-        mt.innerHTML = mates
-          .map((m) =>
-            IMG[m.member]
-              ? `<img src="${IMG[m.member]}" alt="" title="${esc((TEAM.find((u) => u.id === m.member) || {}).name || "")} je u Deep Work-u">`
-              : "",
-          )
-          .join("");
-      }
-    }
-  }
-  function dwOverlay() {
-    const c = $("#dwc");
-    const she = me && me.id === "nina";
-    if (BR) {
-      const left = brLeft(),
-        circ = 2 * Math.PI * 46,
-        frac = 1 - left / BR.dur;
-      if (!c.querySelector(".brk")) {
-        c.innerHTML = `<div class="dwstart brk"><div class="dwk">Odmor · OS je zaključan</div><div class="dwbig brring"><span class="glow"></span><svg class="r" viewBox="0 0 100 100"><circle class="trk" cx="50" cy="50" r="46"/><circle class="prg" cx="50" cy="50" r="46" stroke-dasharray="${circ.toFixed(2)}"/></svg><div class="dwtime" id="brBig"></div></div>
-      <h2 class="brh">Odmori se, <span style="white-space:nowrap">${she ? "zaslužila" : "zaslužio"} si 😌</span></h2>
-      <ul class="brl"><li>${SV('<path d="M13 4a2 2 0 1 0 0-.01M10 21l2-6 3 3v3M9 9l3-2 3 3 3 1M8 13l1-4"/>')}Prošetaj</li><li>${SV('<path d="M7 3h10l-1.5 17a1.5 1.5 0 0 1-1.5 1.4h-4.6A1.5 1.5 0 0 1 8 20z"/><path d="M7.5 8h9"/>')}Popij vode</li><li>${SV('<rect x="4" y="3" width="16" height="18" rx="1"/><path d="M4 15h16"/>')}Gledaj u zid</li></ul>
-      <p class="brno">${SV('<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M4 4l16 16"/>', 2.2)}Nikako nemoj da skroluješ!</p></div>`;
-      }
-      $("#brBig").textContent = fmtMS(left);
-      setRing(c.querySelector(".brring .prg"), 1 - frac, circ);
-      return;
-    }
-    if (brOverDone && !DW) {
-      c.innerHTML = `<div class="dwstart"><div class="dwk">Odmor gotov</div><h2>Spreman${she ? "na" : ""} za <span class="grad">nastavak?</span></h2><p>OS je ponovo otključan.</p><div class="dwacts"><button class="pill" data-dw="close">Nazad na posao</button><button class="pill solid" data-dw="start">Nova Deep Work sesija</button></div></div>`;
-      return;
-    }
-    if (dwDone && !DW) {
-      c.innerHTML = `<div class="dwstart"><div class="dwk">Deep Work završen</div><h2>90 minuta <span class="grad">odrađeno</span></h2><p>Rad je pauziran dok ne izabereš šta dalje.</p><div class="dwacts dwchoice"><button class="pill go" data-dw="rest">${SV('<path d="M17 8a5 5 0 0 1 0 10H7A5 5 0 0 1 7 8"/><path d="M7 8V6a5 5 0 0 1 10 0v2"/>')}Aktiviraj Odmor<small>10 min, OS se zaključava</small></button><button class="pill danger solid" data-dw="skip">${SV('<path d="M18 6 6 18M6 6l12 12"/>', 2.4)}Prekini<small>nastavi da radiš odmah</small></button></div></div>`;
-      return;
-    }
-    if (!DW) {
-      c.innerHTML = `<div class="dwstart"><div class="dwk">Deep Work</div><h2>90 minuta <span class="grad">fokusa</span></h2><p>Isključi notifikacije, zatvori sve što ne treba i radi jednu stvar.</p><button class="dwgo" data-dw="start">Kreni</button></div>`;
-      return;
-    }
-    const left = dwLeft(),
-      frac = 1 - left / DW.dur,
-      paused = !!DW.pausedAt,
-      circ = 2 * Math.PI * 46;
-    if (!c.querySelector(".dwbig")) {
-      c.innerHTML = `<div class="dwk">Deep Work</div><div class="dwbig"><span class="glow"></span><svg class="r" viewBox="0 0 100 100"><circle class="trk" cx="50" cy="50" r="46"/><circle class="prg" cx="50" cy="50" r="46" stroke-dasharray="${circ.toFixed(2)}"/></svg><div class="dwtime" id="dwBig"></div><div class="dwsub" id="dwSub"></div></div><div class="dwacts"><button class="pill" data-dw="pause" id="dwPauseBtn"></button><button class="pill danger" data-dw="stop">Završi</button></div>`;
-    }
-    c.querySelector(".dwbig").classList.toggle("paused", paused);
-    $("#dwBig").textContent = fmtMS(left);
-    const end = new Date(Date.now() + left);
-    $("#dwSub").textContent = paused
-      ? "Pauzirano"
-      : "do " +
-        String(end.getHours()).padStart(2, "0") +
-        ":" +
-        String(end.getMinutes()).padStart(2, "0");
-    $("#dwPauseBtn").textContent = paused ? "Nastavi" : "Pauza";
-    setRing(c.querySelector(".dwbig .prg"), 1 - frac, circ);
-  }
-  function dwOpen() {
-    const o = $("#dwo");
-    o.hidden = false;
-    $("#dwc").innerHTML = "";
-    dwOverlay();
-    requestAnimationFrame(() => o.classList.add("open"));
-    if (dwBlocking()) document.body.style.overflow = "hidden";
-    dwRender();
-  }
-  function dwClose() {
-    if (dwBlocking()) return;
-    const o = $("#dwo");
-    o.classList.remove("open");
-    document.body.style.overflow = "";
-    setTimeout(
-      () => {
-        o.hidden = true;
-        dwDone = false;
-        brOverDone = false;
-        dwRender();
-      },
-      reduce ? 0 : 400,
-    );
-  }
-  function dwChime() {
-    try {
-      const A = new (window.AudioContext || window.webkitAudioContext)();
-      [0, 0.18, 0.36].forEach((d, i) => {
-        const o = A.createOscillator(),
-          g = A.createGain();
-        o.type = "sine";
-        o.frequency.value = [660, 880, 1320][i];
-        g.gain.setValueAtTime(0, A.currentTime + d);
-        g.gain.linearRampToValueAtTime(0.18, A.currentTime + d + 0.02);
-        g.gain.exponentialRampToValueAtTime(0.001, A.currentTime + d + 1.2);
-        o.connect(g).connect(A.destination);
-        o.start(A.currentTime + d);
-        o.stop(A.currentTime + d + 1.3);
-      });
-    } catch (e) {}
-  }
-  $("#dwbtn").onclick = () => dwOpen();
-  $("#dwpill").onclick = () => dwOpen();
-  $("#dwmin").onclick = () => dwClose();
-  $("#dwo").addEventListener("click", (e) => {
-    const b = e.target.closest("[data-dw]");
-    if (!b) {
-      if (e.target.id === "dwo" && !dwBlocking()) dwClose();
-      return;
-    }
-    const a = b.dataset.dw;
-    if (a === "rest") {
-      brStart();
-      return;
-    }
-    if (a === "skip") {
-      dwDone = false;
-      dwClose();
-      toast("Deep Work završen");
-      return;
-    }
-    if (a === "start") {
-      brOverDone = false;
-      dwStart();
-      $("#dwc").innerHTML = "";
-      dwOverlay();
-    } else if (a === "pause") dwPause();
-    else if (a === "stop") dwStop(false);
-    else if (a === "close") dwClose();
-  });
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && !$("#dwo").hidden) dwClose();
-  });
-  document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) dwRender();
-  });
-  (async () => {
-    let db = null;
-    try {
-      db =
-        window.claude && window.claude.use
-          ? await window.claude.use("db")
-          : null;
-    } catch (e) {}
-    if (!db) return;
-    db.collection("focus").onSnapshot(
-      (snap) => {
-        dwRemote = {};
-        snap.docs.forEach((d) => {
-          dwRemote[d.id] = d.data();
-        });
-        if (me && dwRemote[me.id] && !DW && !BR) {
-          const r = dwRemote[me.id];
-          if (r.brk && brLeft(r.brk) > 0) {
-            BR = { start: r.brk.start, dur: r.brk.dur };
-            brLoop();
-            dwOpen();
-          } else if (r.dur && (dwLeft(r) > 0 || r.pausedAt)) {
-            DW = {
-              start: r.start,
-              dur: r.dur,
-              pausedAt: r.pausedAt || null,
-              pausedTotal: r.pausedTotal || 0,
-            };
-            dwLoop();
-          }
-        }
-        dwRender();
-      },
-      () => {},
-    );
-  })();
-
   /* ---------------- general: Notion-style stranice ---------------- */
   if (window.SKNotes)
     NT = window.SKNotes({
@@ -12045,6 +11913,7 @@
       logoOf: (c) => logoOf(c),
       currentMonthItem,
       addMonth: (c) => addMonth(c),
+      openSheet: (mode, c) => openSheet(mode, c),
       creativesOf: (mid) => creativesOf(mid),
       reportsOf: (mid) => reportsOf(mid),
       fcPoster: (c) => fcPoster(c),
@@ -12058,7 +11927,7 @@
   if (window.SKFakture) {
     /* fin: plaćena faktura → Skeylo Finance (opciono; fakture rade i bez toga) */
     FK = window.SKFakture({ esc, SV, toast, nav, fin: () => FN });
-    const fc = $("#fkCard");
+    const fc = $("#finCard");
     if (fc)
       fc.addEventListener("pointerenter", () => FK.warm(), { passive: true });
   }

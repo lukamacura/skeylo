@@ -740,28 +740,38 @@ window.SKFakture = function (X) {
   });
 
   /* zajedničko zaglavlje: naslov, kartice i "Nova faktura" */
-  function head(tab) {
+  /* iste kartice stoje i na ekranu Skeylo Finance (finance.js) */
+  function tabsHtml(tab) {
     const tabs = [
+      ["pregled", "Pregled", "money"],
       ["lista", "Fakture", "fakture"],
       ["predracuni", "Predračuni", "fakture~predracuni"],
       ["kpo", "KPO knjiga", "fakture~kpo"],
       ["klijenti", "Klijenti", "fakture~klijenti"],
       ["podesavanja", "Podešavanja", "fakture~podesavanja"],
     ];
-    return `<div class="fk-hd">
-      <h1>Fakture</h1>
-      ${
-        tab === "predracuni"
-          ? `<button class="pill solid" data-go="fak-pr-nova">${I.plus}Novi predračun</button>`
-          : `<button class="pill solid" data-go="fak-nova">${I.plus}Nova faktura</button>`
-      }
-    </div>
-    <nav class="fk-tabs" aria-label="Fakture">${tabs
+    return `<nav class="fk-tabs fk-main" aria-label="Skeylo Finance">${tabs
       .map(
         ([id, label, go]) =>
           `<button type="button" data-go="${go}"${id === tab ? ' class="on" aria-current="page"' : ""}>${label}</button>`,
       )
       .join("")}</nav>`;
+  }
+  const TITLE = {
+    predracuni: "Predračuni",
+    kpo: "KPO knjiga",
+    klijenti: "Klijenti",
+    podesavanja: "Podešavanja",
+  };
+  function head(tab) {
+    return `${tabsHtml(tab)}<div class="fk-hd">
+      <h1>${TITLE[tab] || "Fakture"}</h1>
+      ${
+        tab === "predracuni"
+          ? `<button class="pill solid" data-go="fak-pr-nova">${I.plus}Novi predračun</button>`
+          : `<button class="pill solid" data-go="fak-nova">${I.plus}Nova faktura</button>`
+      }
+    </div>`;
   }
   /* predračun: nacrt → čeka uplatu (ili istekao) → plaćen (neiskorišćen, delimično, iskorišćen); ili poništen */
   const prLabel = (p) => {
@@ -1331,10 +1341,31 @@ window.SKFakture = function (X) {
       quiet = false;
     }
   }
+  /* uplata ide u Skeylo Finance čim je dokument plaćen, a briše se kad se vrati na neplaćen */
+  function finBlock(p) {
+    const fin = X.fin && X.fin(),
+      why = fin ? fin.whyNotUnpaid(p) : "";
+    if (why) throw { code: "P0001", message: why };
+  }
+  async function finSync(p, paid) {
+    const fin = X.fin && X.fin();
+    if (!fin) return;
+    try {
+      await (paid ? fin.paid(p) : fin.unpaid(p));
+    } catch (e) {
+      console.error("[fakture] finance", e);
+      toast(
+        paid
+          ? "Plaćeno je, ali uplata nije upisana u Finance. Upiši je sa ekrana Pregled."
+          : "Vraćeno je, ali uplata je ostala u Finance. Probaj ponovo.",
+      );
+    }
+  }
   async function setPaid(f, d) {
+    if (!d) finBlock(pub(f));
     const r = await db().rpc("fak_placena", { p_id: f.id, p_datum: d });
     if (r.error) throw r.error;
-    keep(r.data);
+    const n = keep(r.data);
     rerender();
     paintDash();
     if (d)
@@ -1344,6 +1375,7 @@ window.SKFakture = function (X) {
         "Poništi",
       );
     else toast(`Faktura ${f.broj} je ponovo neplaćena.`);
+    finSync(pub(d ? n : f), !!d);
   }
   function paidSheet(f) {
     sheet(
@@ -1424,13 +1456,14 @@ window.SKFakture = function (X) {
     if (a === "del") return p.status === "nacrt" ? deleteDraft(p) : deletePr(p);
   }
   async function setPrPaid(p, d, iznos) {
+    if (!d) finBlock(pubPr(p));
     const r = await db().rpc("pred_placen", {
       p_id: p.id,
       p_datum: d,
       p_iznos: iznos == null ? null : paraStr(iznos),
     });
     if (r.error) throw r.error;
-    keepPr(r.data);
+    const n = keepPr(r.data);
     rerender();
     if (d)
       toast(
@@ -1439,6 +1472,7 @@ window.SKFakture = function (X) {
         "Poništi",
       );
     else toast(`Predračun ${p.broj} je ponovo neplaćen.`);
+    finSync(pubPr(d ? n : p), !!d);
   }
   function prPaidSheet(p) {
     sheet(
@@ -2438,8 +2472,10 @@ window.SKFakture = function (X) {
        <p class="fk-err"></p>
        <div class="row2"><button type="button" class="pill" data-close>Otkaži</button><button type="submit" class="pill danger solid">Obriši</button></div>`,
       async () => {
+        finBlock(pub(f));
         const r = await db().rpc("fak_obrisi", { p_id: f.id });
         if (r.error) throw r.error;
+        finSync(pub(f), false);
         S.fk = S.fk.filter((x) => x.id !== f.id);
         if (orig) orig.status = back;
         kpoRows = null;
@@ -3117,6 +3153,7 @@ window.SKFakture = function (X) {
 
   return {
     route,
+    tabs: tabsHtml,
     /* Skeylo Finance: izdate fakture (plaćene se nude kao uplata); podaci stariji od minuta se osveže */
     async list() {
       if (!S.ready || Date.now() - (S.at || 0) > 60000) await load(!!S.ready);
