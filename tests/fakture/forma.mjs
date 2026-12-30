@@ -102,6 +102,14 @@ await page.evaluate(() => {
     nav: (h) =>
       location.hash.slice(1) === h ? FK.route(h) : (location.hash = h),
   };
+  // Skeylo Finance: raspodela se traži samo kroz paid()
+  window.finPaid = [];
+  X.fin = () => ({
+    paid: async (f) => void finPaid.push(f.broj),
+    unpaid: async () => {},
+    whyNotUnpaid: () => "",
+    invLabel: () => "Rasporedi",
+  });
   window.FKX = X;
   window.FK = SKFakture(X);
   addEventListener("hashchange", () => FK.route(location.hash.slice(1)));
@@ -118,6 +126,7 @@ const cena = async (v) => {
   await page.fill("[name=cenaS]", v);
   await page.locator("[name=cenaS]").blur();
 };
+const rok = () => page.locator("[name=rok_placanja]").isVisible();
 const izdaj = async () => {
   await page.click("[data-issue]");
   await page.click(".fk-sheet [type=submit]");
@@ -154,6 +163,20 @@ try {
       await page.click('[data-avq="3"]');
       assert.equal(await val("[name=avi]"), "411.810,00");
       assert.match(await txt("#fkTot"), /588\.190,00/);
+      // avans pokriva deo: rok ostaje; ceo iznos: rok nestaje; skinut avans: rok se vraća
+      const r0 = await val("[name=rok_placanja]");
+      assert.ok(r0 && (await rok()), "delimičan avans ima rok");
+      await cena("411810");
+      assert.equal(await rok(), false, "ceo iznos avansom nema rok");
+      await page.waitForFunction(
+        () =>
+          !/Rok plaćanja/.test(document.querySelector("#fkPrev").textContent),
+      );
+      await page.locator(".fk-avk").first().click();
+      assert.ok(await rok(), "bez avansa rok se vraća");
+      assert.equal(await val("[name=rok_placanja]"), r0);
+      await page.locator(".fk-avk").first().click();
+      assert.equal(await rok(), false);
       await cena("411810");
       await page.fill("[name=datum_izdavanja]", "2026-12-31");
       await shot("forma");
@@ -161,7 +184,17 @@ try {
     assert.match(await txt("#fkTot"), /^0,00/);
     await izdaj();
     assert.match(await txt(".fk-ed-hd"), /Plaćeno avansom/i);
+    assert.equal(
+      await page.locator("[data-act=paid],[data-act=fin]").count(),
+      0,
+      "plaćena avansom ne traži ni uplatu ni raspodelu",
+    );
+    assert.deepEqual(await page.evaluate(() => finPaid), []);
   }
+  const bez = await db.query(
+    "select count(*)::int as n from os.fakture where rok_placanja is null and avans = ukupno and status = 'placena'",
+  );
+  assert.equal(bez.rows[0].n, 3, "izdate bez roka");
   await go("fak-pr-" + p.id, ".fk-use");
   assert.match(await txt(".fk-side"), /Iskorišćen/i);
   assert.equal(await page.locator(".fk-use a").count(), 3);
@@ -207,6 +240,21 @@ try {
     l.some((x) => x.status === "izdata" && x.iznos === 8819000),
     "za naplatu samo ostatak",
   );
+
+  // nacrt bez roka: posle ponovnog otvaranja rok se vraća kad se avans skine
+  const p9 = await s.predracun(9, "100000");
+  await page.evaluate(() => (FK = SKFakture(FKX)));
+  await go("fak-nova~p" + p9.id, "[name=avi]");
+  await cena("100000");
+  assert.equal(await rok(), false);
+  await page.click("[data-save]");
+  await page.waitForFunction(() => /^#fak-[0-9a-f]{8}-/.test(location.hash));
+  await page.evaluate(() => (FK = SKFakture(FKX)));
+  await page.evaluate(() => FK.route(location.hash.slice(1)));
+  await page.waitForSelector("[name=avi]");
+  assert.equal(await rok(), false);
+  await page.locator(".fk-avk").first().click();
+  assert.ok((await rok()) && (await val("[name=rok_placanja]")));
 } finally {
   if (errs.length) console.error("greške na strani:", errs);
 }

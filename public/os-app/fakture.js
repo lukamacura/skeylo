@@ -980,7 +980,7 @@ window.SKFakture = function (X) {
                 <span class="k">${esc(kupacOf(f))}</span>
                 <span class="r a">${money(f.uk)}</span>
                 <span>${badge(f)}</span>
-                <span class="d rok">${isStorno(f) ? "—" : esc(D.date(f.rok_placanja)) || "—"}</span>
+                <span class="d rok">${isStorno(f) || byAvans(f) ? "—" : esc(D.date(f.rok_placanja)) || "—"}</span>
                 <span class="acts">${
                   isIssued(f)
                     ? `<button class="fk-ib" data-pdf="${esc(f.id)}" title="Preuzmi PDF" aria-label="Preuzmi PDF ${esc(f.broj)}">${I.dl}</button>`
@@ -1727,6 +1727,9 @@ window.SKFakture = function (X) {
     };
   }
   function fromDraft(f) {
+    // nacrt snimljen bez roka jer ga avans pokriva: podrazumevan rok čeka ako se avans skine
+    const bezRoka = !f.rok_placanja && byAvans(f),
+      k = klOf(f.klijent_id);
     return {
       avansi: (f.avansi || []).map((a) => ({
         id: a.id,
@@ -1740,7 +1743,9 @@ window.SKFakture = function (X) {
       mesto_izdavanja: f.mesto_izdavanja || "",
       datum_prometa_od: f.datum_prometa_od || "",
       datum_prometa_do: f.datum_prometa_do || "",
-      rok_placanja: f.rok_placanja || "",
+      rok_placanja: bezRoka
+        ? addDays(f.datum_izdavanja, k ? k.rok_placanja : 8)
+        : f.rok_placanja || "",
       poziv_na_broj: f.poziv_na_broj || "",
       napomene: f.napomene || "",
       stavke: f.stavke.length
@@ -1756,7 +1761,7 @@ window.SKFakture = function (X) {
           ],
       touched: {
         promet: true,
-        rok: true,
+        rok: !bezRoka,
         stavke: true,
         poziv: f.poziv_na_broj !== f.broj,
         broj: true,
@@ -1820,16 +1825,6 @@ window.SKFakture = function (X) {
     // predračun se izdaje unapred, pa period posle datuma izdavanja nije greška
     if (!pr && pd && st.datum_izdavanja && pd > st.datum_izdavanja)
       warn.push("Datum prometa je posle datuma izdavanja.");
-    if (
-      st.rok_placanja &&
-      st.datum_izdavanja &&
-      st.rok_placanja < st.datum_izdavanja
-    )
-      issue.push(
-        pr
-          ? "Rok za uplatu je pre datuma izdavanja."
-          : "Rok plaćanja je pre datuma izdavanja.",
-      );
     items.forEach((s, i) => {
       if (s.bad) save.push(`Stavka ${i + 1}: proveri količinu i cenu.`);
       else if (s.empty) return;
@@ -1884,6 +1879,20 @@ window.SKFakture = function (X) {
           };
         });
     const avans = avs.filter((a) => a.ok).reduce((s, a) => s + a.iznos, 0);
+    /* avans pokriva celu fakturu: nema šta da se plati, pa nema ni roka plaćanja.
+       st.rok_placanja ostaje, da se vrati ako se avans skine ili smanji. */
+    const full = !pr && total > 0 && avans >= total;
+    if (
+      !full &&
+      st.rok_placanja &&
+      st.datum_izdavanja &&
+      st.rok_placanja < st.datum_izdavanja
+    )
+      issue.push(
+        pr
+          ? "Rok za uplatu je pre datuma izdavanja."
+          : "Rok plaćanja je pre datuma izdavanja.",
+      );
     if (avans > total)
       save.push(
         `Avans (${money(avans)} RSD) je veći od vrednosti fakture (${money(total)} RSD).`,
@@ -1903,6 +1912,7 @@ window.SKFakture = function (X) {
       total,
       avs,
       avans,
+      full,
       save,
       issue: save.concat(issue),
       warn,
@@ -1932,7 +1942,7 @@ window.SKFakture = function (X) {
       ...base,
       datum_prometa_od: st.datum_prometa_od,
       datum_prometa_do: st.datum_prometa_do,
-      rok_placanja: st.rok_placanja,
+      rok_placanja: c.full ? "" : st.rok_placanja,
       avansi: c.avs
         .filter((a) => a.ok)
         .map(({ broj, datum_uplate, iznos }) => ({
@@ -2009,8 +2019,8 @@ window.SKFakture = function (X) {
           <label class="fk-f"><span>Datum izdavanja</span><input name="datum_izdavanja" type="date" value="${esc(st.datum_izdavanja)}"></label>
           <label class="fk-f"><span>Period usluge od</span><input name="datum_prometa_od" type="date" value="${esc(st.datum_prometa_od || "")}"></label>
           <label class="fk-f"><span>Period usluge do</span><input name="datum_prometa_do" type="date" value="${esc(st.datum_prometa_do || "")}"></label>
-          <label class="fk-f"><span>${pr ? "Važi do" : "Rok plaćanja"} <em id="fkRokN"></em></span><input name="rok_placanja" type="date" value="${esc(st.rok_placanja || "")}"></label>
-          <label class="fk-f"><span>Mesto izdavanja</span><input name="mesto_izdavanja" value="${esc(st.mesto_izdavanja)}" autocomplete="off"></label>
+          <label class="fk-f" id="fkRokF"><span>${pr ? "Važi do" : "Rok plaćanja"} <em id="fkRokN"></em></span><input name="rok_placanja" type="date" value="${esc(st.rok_placanja || "")}"></label>
+          <label class="fk-f" id="fkMestoF"><span>Mesto izdavanja</span><input name="mesto_izdavanja" value="${esc(st.mesto_izdavanja)}" autocomplete="off"></label>
           <label class="fk-f fk-span2"><span>Poziv na broj</span><input name="poziv_na_broj" value="${esc(st.poziv_na_broj)}" autocomplete="off"></label>
         </section>
         <section class="fk-sec">
@@ -2156,6 +2166,8 @@ window.SKFakture = function (X) {
       row.classList.toggle("empty", s.empty);
       row.classList.toggle("bad", s.bad);
     });
+    $("#fkRokF").hidden = c.full;
+    $("#fkMestoF").classList.toggle("fk-span2", c.full);
     const n =
       ed.rok_placanja && ed.datum_izdavanja
         ? D.days(ed.datum_izdavanja, ed.rok_placanja)
@@ -2387,7 +2399,7 @@ window.SKFakture = function (X) {
       mesto_izdavanja: st.mesto_izdavanja,
       datum_prometa_od: st.datum_prometa_od || "",
       datum_prometa_do: st.datum_prometa_do || "",
-      rok_placanja: st.rok_placanja || "",
+      rok_placanja: c.full ? "" : st.rok_placanja || "",
       poziv_na_broj: st.poziv_na_broj,
       napomene: st.napomene,
       stavke,
